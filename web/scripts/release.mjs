@@ -6,7 +6,7 @@ import { strToU8 } from 'fflate'
 
 export const root = resolve('../service')
 export const out = join(root, 'release')
-export const version = JSON.parse(readFileSync('package.json', 'utf8')).version
+export const version = process.env.TAILPOOL_VERSION ?? JSON.parse(readFileSync('package.json', 'utf8')).version
 export const go = (args, options = {}) =>
   execFileSync('go', args, { cwd: root, encoding: 'utf8', ...options })
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -43,7 +43,7 @@ for (const value of [...new Set(mods.split('\n').filter(Boolean))].sort()) {
 }
 for (const file of ['dav1d', 'libyuv']) licenses.push(file, text(root, 'third-party', file + '.txt'))
 export const notices = strToU8(licenses.join('\n\n'))
-export const guide = text(root, 'START-HERE.txt')
+export const guide = text(root, 'START-HERE.txt').replace(/^TailPool [0-9.]+/, 'TailPool ' + version)
 export const manual = strToU8('\ufeff' + guide.replace(/\r?\n/g, '\r\n'))
 mkdirSync(out, { recursive: true })
 export function compile(GOOS, GOARCH, file) {

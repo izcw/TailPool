@@ -28,7 +28,21 @@ TailPool 让 Windows、macOS 和 Linux 电脑直接提供文件。比如，你�
 
 ## 下载和安装
 
-选择**存放文件的电脑**所用的系统和处理器。压缩包解压后即可运行。
+在 **[最新发布页](https://github.com/izcw/TailPool/releases/latest)** 的 Assets 列表中，按**存放文件的电脑**选择压缩包。文件名中的 `<版本>` 对应标签去掉开头的 `v`。
+
+| 平台 | 文件名后缀 | 启动方式 |
+| --- | --- | --- |
+| Windows 10 / 11 | `Windows-x64.zip`（Intel / AMD）或 `Windows-ARM64.zip` | 解压到固定目录，双击 `TailPool.exe` |
+| macOS 13 及以上 | `macOS-Universal.zip`（Apple 芯片和 Intel 通用） | 解压，将 `TailPool.app` 移入「应用程序」后打开 |
+| Linux | `Linux-x64.tar.gz` 或 `Linux-ARM64.tar.gz` | 解压，在程序目录运行 `./TailPool` |
+| 手机 | 无需下载桌面包 | 在浏览器中打开电脑显示的共享地址 |
+
+`TailPool-<版本>-All.zip` 包含全部五个桌面包，`TailPool-<版本>-SHA256SUMS.txt` 列出六个压缩包的校验值。
+
+当前为个人测试版。Windows 程序未做 Authenticode 签名，macOS 应用未做 Developer ID 签名或公证。请从本仓库的 Releases 下载，核对校验值并保留系统安全保护。
+
+<details>
+<summary>v0.5.10 历史版本直达下载</summary>
 
 | 平台 | v0.5.10 下载 | 启动方式 |
 | --- | --- | --- |
@@ -39,12 +53,12 @@ TailPool 让 Windows、macOS 和 Linux 电脑直接提供文件。比如，你�
 
 [全平台合集](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-All.zip) · [压缩包 SHA-256 校验值](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-SHA256SUMS.txt) · [版本说明](https://github.com/izcw/TailPool/releases/tag/v0.5.10)
 
-当前为个人测试版。Windows 程序未做 Authenticode 签名，macOS 应用未做 Developer ID 签名或公证。请从本仓库的 Releases 下载，核对校验值并保留系统安全保护。
+</details>
 
 <details>
 <summary>如何校验下载文件</summary>
 
-在下载目录运行对应命令，将输出与上方校验文件中同名压缩包的值比较。使用 ARM64 版本时，请替换文件名。
+以下以 v0.5.10 为例。在下载目录按实际版本和架构替换文件名，将输出与同一发布页校验文件中对应的值比较。
 
 ```powershell
 # Windows PowerShell
@@ -150,3 +164,18 @@ go run -tags nodynamic .
 | 构建全部桌面包 | 在装有 zip 和 GNU tar 的 Linux 上进入 `web/`，运行 `npm run build:desktop`。产物位于 `service/release/` |
 
 更多细节见[使用教程](service/START-HERE.txt)、[服务架构与构建](service/README.md)和[网页开发说明](web/README.md)。仓库中的 SwiftUI 工程和 `iphone/` 为早期客户端开发资料，当前手机版使用浏览器访问，无需安装 Expo Go。
+
+## 用标签发布新版本
+
+有仓库写入权限的维护者可在要发布的提交上创建标签。以下以 `v0.5.11` 为例，请换成未使用的版本号。
+
+```sh
+git tag -a v0.5.11 -m "TailPool v0.5.11"
+git push origin v0.5.11
+```
+
+[TailPool Release 工作流](https://github.com/izcw/TailPool/actions/workflows/release.yml) 接受 `v主版本.次版本.修订号` 格式的标签，例如 `v1.2.3`。普通分支推送和带有 `-beta`、`-rc` 后缀的标签不会发布。打包时自动使用标签中的版本号，无需提前改动 `package.json`。
+
+工作流在 Linux 上构建并测试五个桌面包，生成合集和 SHA-256 校验文件。七个附件上传并核对通过后，草稿才会公开。上传中断时可以在 Actions 中重跑失败的任务，已公开的版本不会被覆盖。
+
+要试打包，在工作流页面点击 **Run workflow** 并选择 `main`。手动运行使用 `web/package.json` 的版本号，产物可在运行页的 Artifacts 下载，保留 7 天，且不会创建标签或发布 Release。
