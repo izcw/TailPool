@@ -1,0 +1,85 @@
+name: TailPool iOS
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the iPhone SDK and project
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK $sdk"
+          if [[ "${sdk%%.*}" -lt 26 ]]; then
+            echo "::error::Xcode with the iOS 26 SDK or later is required."
+            exit 1
+          fi
+
+          root="$GITHUB_WORKSPACE"
+          # The Windows guide uses a single source archive for browser uploads.
+          if [[ ! -f "$root/PrivateFiles.xcodeproj/project.pbxproj" ]]; then
+            archive="$root/PrivateFiles-iOS.zip"
+            if [[ ! -f "$archive" ]]; then
+              echo "::error::Upload PrivateFiles-iOS.zip to the repository root."
+              exit 1
+            fi
+            # WINDOWS_ARCHIVE_CHECK
+            unzip -q "$archive" -d "$RUNNER_TEMP/ios-source"
+            root="$RUNNER_TEMP/ios-source/PrivateFiles"
+          fi
+          test -s "$root/PrivateFiles.xcodeproj/project.pbxproj"
+          test -s "$root/Sources/PrivateFiles/PrivateFilesApp.swift"
+          echo "PROJECT_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Build for a physical iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          xcodebuild -project PrivateFiles.xcodeproj -target TailPool \
+            -configuration Release -sdk iphoneos -arch arm64 \
+            ONLY_ACTIVE_ARCH=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            PRODUCT_BUNDLE_IDENTIFIER="app.privatefiles.preview.r${GITHUB_REPOSITORY_ID}" \
+            SYMROOT="$RUNNER_TEMP/ios-build" OBJROOT="$RUNNER_TEMP/ios-objects" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/ios-products" build
+
+      - name: Verify and package the unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/ios-products/TailPool.app"
+          plist="$app/Info.plist"
+          test -x "$app/TailPool"
+          xcrun lipo -verify_arch arm64 "$app/TailPool"
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$plist")" = "iPhoneOS"
+          test "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = "TailPool"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = "app.privatefiles.preview.r${GITHUB_REPOSITORY_ID}"
+          test ! -e "$app/embedded.mobileprovision"
+          mkdir -p "$RUNNER_TEMP/ios-package/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ios-package/Payload/"
+          cd "$RUNNER_TEMP/ios-package"
+          ipa="$RUNNER_TEMP/TailPool-unsigned.ipa"
+          zip -qry "$ipa" Payload
+          unzip -tq "$ipa"
+          shasum -a 256 "$ipa" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the IPA for local signing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/TailPool-unsigned.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

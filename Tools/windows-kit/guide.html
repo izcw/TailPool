@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TailPool @@VERSION@@ · Windows 真机安装指南</title>
+<style>
+:root{color-scheme:light dark;--base:#f5f5f7;--paper:white;--text:#191a1d;--sub:#545962;--tint:#065ec5;--ice:#eaf3ff;--line:#d7dbe1;--btn:#0066d2}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--text);font:16px/1.72 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif}
+main{max-width:795px;margin:auto;padding:42px 22px 56px}header{padding:0 8px 11px}
+.brand,.buttons,.copyline{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.brand{font-size:17px;font-weight:650;letter-spacing:-.2px}.brand small{font-size:13px;color:var(--sub);font-weight:500}
+h1,h2{line-height:1.32;letter-spacing:-.4px;margin:0}h1{text-wrap:balance;font-size:clamp(26px,4.3vw,36px);margin:19px 0 10px}h2{font-size:21px;display:flex;gap:12px;align-items:center}
+p{margin:11px 0}.sub,footer,small{color:var(--sub)}section{background:var(--paper);border-radius:25px;padding:25px 29px;margin:14px 0;box-shadow:0 3px 14px #24304904}
+.num{color:var(--tint);background:var(--ice);font:650 15px/30px "Segoe UI",sans-serif;width:30px;text-align:center;border-radius:50%;flex:none}
+ol{padding-left:23px;margin:14px 0}li+li{margin-top:8px}li::marker{color:var(--sub)}
+a{color:var(--tint);text-underline-offset:3px}button,.pill{border:none;cursor:pointer;color:var(--tint);background:var(--ice);padding:10px 17px;min-height:42px;border-radius:24px;font-family:inherit;font-size:15px;line-height:1.4;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.pill:hover{filter:brightness(.96)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--tint);outline-offset:3px}.primary{background:var(--btn);color:white}
+.buttons{margin:17px 0 6px}code{font:14px/1.6 Consolas,"SFMono-Regular",monospace;overflow-wrap:anywhere}
+.copyline{justify-content:space-between;background:var(--base);border-radius:16px;padding:9px 11px 9px 16px}
+.copyline button{background:var(--paper);min-height:38px}
+details{margin-top:14px}summary{cursor:pointer;color:var(--tint)}textarea{padding:14px;width:100%;height:280px;resize:vertical;border-radius:12px;border:1px solid var(--line);margin:12px 0 0;background:var(--base);font:13px/1.6 Consolas,monospace;white-space:pre}
+small{display:block;margin-top:9px;font-size:14px}.digest{font-size:12px;color:var(--sub)}footer{margin:20px 8px;font-size:14px}
+@media(prefers-color-scheme:dark){:root{--base:#101114;--paper:#1d1e22;--text:#f8f8fa;--sub:#b6bcc7;--ice:#1b3355;--tint:#8dc5ff;--line:#50565b}}
+@media(max-width:560px){main{padding:27px 12px}section{padding:22px 18px;border-radius:21px}h2{font-size:19px}body{font-size:15px}.copyline{padding:12px}.buttons{gap:8px}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="brand"><svg width="41" height="34" viewBox="0 0 46 38" aria-hidden="true"><defs>
+<linearGradient id="panel" x2="0" y2="1"><stop stop-color="#84d6ff"/><stop offset="1" stop-color="#0675e9"/></linearGradient></defs>
+<path fill="#59bffe" d="M2 9Q2 3 8 3H17L22 7H38Q44 7 44 12V28H2Z"/>
+<rect x="5" y="10" width="36" height="19" rx="3" fill="#f7fbff"/><rect x="1" y="13" width="44" height="22" rx="5" fill="url(#panel)"/></svg>
+TailPool <small>@@VERSION@@　·　iOS 26+</small></div>
+<h1>用 Windows 给 iPhone 安装测试版</h1>
+<p class="sub">由 GitHub 的 Mac 编译，最后用自己的 Apple 账号签名。当前版本可以试用界面、设置和示例文件，尚未连接真实的 Tailscale 或 SMB 共享。</p>
+</header>
+<section>
+<h2><span class="num">1</span>把源码放入私有仓库</h2>
+<p>登录 GitHub，新建一个名为 <b>PrivateFiles</b> 的仓库。选择 <b>Private</b>，勾选 <b>Add README</b> 后创建。</p>
+<div class="buttons"><a class="pill primary" href="https://github.com/new" rel="noopener noreferrer" target="_blank">新建 GitHub 仓库 ↗</a>
+<a class="pill" href="data:application/zip;base64,@@ARCHIVE@@" download="PrivateFiles-iOS.zip">保存源码 ZIP</a></div>
+<p>在仓库里选择 <b>Add file → Upload files</b>。上传 <code>PrivateFiles-iOS.zip</code> 到根目录，点 <b>Commit changes</b> 提交到默认分支。</p>
+<small>Windows 套件内已有同名文件，直接上传即可。保留原文件名和压缩内容，无需解压或重新压缩。</small>
+<details><summary>查看源码包 SHA-256</summary><code class="digest">@@SHA256@@</code></details>
+</section>
+<section>
+<h2><span class="num">2</span>复制编译配置</h2>
+<p>在同一仓库中选择 <b>Add file → Create new file</b>，把下面的完整路径粘贴到文件名一栏。</p>
+<div class="copyline"><code id="path">@@FILENAME@@</code><button data-copy="path">复制文件路径</button></div>
+<p>复制以下配置，粘贴到 GitHub 的正文编辑框，点 <b>Commit changes</b> 提交到默认分支。</p>
+<div class="buttons"><button class="primary" data-copy="workflow">复制全部配置</button><span role="status" aria-live="polite" id="feedback"></span></div>
+<details id="details"><summary>查看配置或手动复制</summary>
+<textarea id="workflow" aria-label="GitHub Actions 编译配置" spellcheck="false" readonly>@@WORKFLOW@@</textarea>
+<small>如果复制被浏览器阻止，也可以用记事本打开套件中的 ios.yml.txt，全选并复制。</small></details>
+</section>
+<section>
+<h2><span class="num">3</span>手动编译并下载 IPA</h2>
+<p>先看 <a href="https://github.com/settings/billing" target="_blank" rel="noopener noreferrer">GitHub 账户用量和预算</a>。私有仓库的 macOS 构建会消耗额度，超额可能收费。提交文件不会自动开始编译。</p>
+<ol>
+<li>进入仓库的 <b>Actions → TailPool iOS</b>。按需启用 Actions，选择 <b>Run workflow</b>，用默认分支确认运行。</li>
+<li>等出现绿色对勾后打开本次记录。在 <b>Artifacts</b> 中下载 <code>TailPool-unsigned.ipa</code>。可以在 iPhone 的 Safari 登录同一 GitHub 账号下载到“文件”，也可以从 Windows 通过自己的 iCloud 云盘传过去。</li>
+<li>保留 <code>.ipa</code> 文件。下载内容如果是外层 ZIP，只解压外层。构建产物保留 7 天，建议及时保存。</li>
+</ol>
+<details><summary>找不到入口，或者编译失败</summary>
+<p>检查文件是否保存在默认分支的 <code>.github/workflows/ios.yml</code>，并确认仓库允许使用 Actions。校验失败时请重新上传原始 ZIP，配置和源码必须来自同一版套件。</p>
+<p>若 Xcode 报错，点开失败的步骤，复制第一处 <code>error:</code> 附近几行，去除账号、密钥或设备标识后发回对话。</p></details>
+</section>
+<section>
+<h2><span class="num">4</span>在 Windows 和 iPhone 上签名</h2>
+<p>下面使用第三方工具 <b>AltStore Classic</b>。只在信任该工具的前提下使用。不要把 Apple 密码、验证码、证书私钥发到聊天或填入 GitHub。</p>
+<ol>
+<li>按 <a href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" target="_blank" rel="noopener noreferrer">Windows 安装指南 ↗</a> 准备 iTunes 和 AltServer。用数据线接入解锁的 iPhone，信任自己的电脑，在 iTunes 开启 Wi-Fi 同步。</li>
+<li>运行 AltServer，在系统托盘选择 <b>Install AltStore → 你的 iPhone</b>，按提示用自己的 Apple 账号完成授权。</li>
+<li>在手机的 <b>设置 → 通用 → VPN 与设备管理</b> 中仅信任自己的开发者身份。前往 <b>设置 → 隐私与安全性 → 开发者模式</b>，按系统提示重启并确认。</li>
+<li>保持 AltServer 运行，让电脑与手机处在同一局域网或用 USB 连接。打开手机的 <b>AltStore Classic → My Apps → ＋</b>，从“文件”中选中该 IPA，按提示签名安装。</li>
+</ol>
+<p>免费个人签名有效期为 <b>7 天</b>。到期前保持电脑和手机相连，在 My Apps 点 <b>Refresh All</b>，无需每周重新编译。若签名过期，重新签名后即可继续测试。</p>
+</section>
+<footer>本指南可在本地离线查看，不会自动上传代码、触发构建或收集账号信息。<br>
+<a href="https://developer.apple.com/help/account/basics/about-your-developer-account" target="_blank" rel="noopener noreferrer">Apple 个人测试限制</a>　<a href="https://faq.altstore.io/altstore-classic/your-altstore" target="_blank" rel="noopener noreferrer">AltStore 刷新说明</a></footer>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+for (const button of document.querySelectorAll('[data-copy]')) {
+  const copyLabel = button.textContent;
+  button.addEventListener('click', async () => {
+    const element = byId(button.dataset.copy);
+    const text = element.value || element.textContent;
+    const message = byId('feedback');
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = '已复制 ✓';
+      message.textContent = button.dataset.copy === 'path' ? '路径已复制' : '配置已复制';
+      setTimeout(() => { button.textContent = copyLabel; }, 2200);
+    } catch {
+      if (element.id === 'workflow') {
+        byId('details').open = true;
+        element.focus();
+        element.select();
+      } else {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      button.textContent = '请按 Ctrl+C 复制';
+      message.textContent = '已选中文本，请手动复制。';
+    }
+  });
+}
+</script>
+</body></html>

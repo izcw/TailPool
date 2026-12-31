@@ -1,0 +1,128 @@
+/* The preview and the editor keep the same dialog, scroll surface, and
+   control rows. Hiding a control must never move the document underneath. */
+.quick-look.file-view .sheet-title {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  gap: 0;
+  padding: 12px 16px 10px;
+  min-height: 70px;
+}
+.file-view .media-heading {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 8px rgb(0 0 0 / 5%);
+}
+.file-view .media-caption small {
+  color: var(--secondary);
+}
+.quick-look.file-view .viewer-tools {
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  min-height: 66px;
+  gap: 8px;
+  padding: 10px 14px 16px;
+  transition:
+    opacity 160ms ease,
+    translate 190ms ease;
+}
+.file-view .viewer-tools .save-edit:not(:disabled, [aria-disabled='true']),
+.file-view .viewer-tools [aria-pressed='true'] {
+  color: var(--accent);
+}
+.file-view.controls-hidden:not(:has(button:focus-visible)) :is(.media-heading, .viewer-tools) {
+  opacity: 0;
+  pointer-events: none;
+}
+.file-view.controls-hidden:not(:has(button:focus-visible)) .media-heading {
+  translate: 0 -6px;
+}
+.file-view.controls-hidden:not(:has(button:focus-visible)) .viewer-tools {
+  translate: 0 6px;
+}
+.quick-look.file-view.text-document {
+  background: var(--paper);
+}
+.quick-look.file-view.text-document .viewer {
+  background: var(--paper);
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.text-document .viewer > :is(pre, textarea) {
+  background: var(--paper);
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.85;
+  padding: 12px clamp(12px, 3.6vw, 52px) 24px;
+  tab-size: 4;
+  user-select: text;
+  -webkit-user-select: text;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  caret-color: var(--accent);
+  overscroll-behavior: contain;
+}
+.text-document .live-spinner {
+  align-self: center;
+}
+.quick-look .document-error {
+  flex: none;
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+  color: var(--negative);
+  font-size: 13px;
+  padding: 8px;
+}
+.quick-look .guard {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  min-height: 68px;
+  padding-bottom: max(12px, var(--safe));
+  background: var(--paper);
+}
+.quick-look.text-document .viewer > :is(pre, textarea):focus {
+  outline: none;
+}
+.quick-look.file-view.mobile-viewer.editing {
+  top: var(--keyboard-top, 0px);
+  height: var(--keyboard-height, 100dvh);
+}
+.quick-look.file-view.mobile-viewer .sheet-title {
+  padding: 12px 12px 8px;
+  min-height: 0;
+}
+.quick-look.file-view.mobile-viewer .viewer-tools {
+  min-height: 0;
+  padding: 6px 8px 12px;
+}
+.quick-look.file-view.mobile-viewer .look-body {
+  padding-bottom: 0;
+}
+.quick-look.file-view.mobile-viewer .look-body > .file-inspector {
+  margin: 0;
+}
+@media (max-height: 540px) {
+  .quick-look.file-view .sheet-title,
+  .quick-look.file-view.mobile-viewer .sheet-title {
+    padding-block: 5px;
+    min-height: 0;
+  }
+  .quick-look.file-view .viewer-tools,
+  .quick-look.file-view.mobile-viewer .viewer-tools {
+    padding-block: 5px;
+    min-height: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-look.file-view :is(.media-heading, .viewer-tools) {
+    transition: none;
+  }
+}

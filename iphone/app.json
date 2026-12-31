@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "PrivateFiles",
+    "slug": "privatefiles-phone",
+    "version": "0.5.7",
+    "sdkVersion": "58.0.0",
+    "platforms": ["ios"],
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "local.privatefiles.phone",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "连接你选择的 Tailscale 设备。",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "选择照片、视频和实况照片上传到你的电脑。",
+          "cameraPermission": "拍摄照片和视频并上传到你的电脑。",
+          "microphonePermission": "录制视频时采集声音。"
+        }
+      ]
+    ]
+  }
+}

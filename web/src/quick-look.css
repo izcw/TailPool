@@ -1,0 +1,442 @@
+/* Keep the preview in one native top-layer dialog while moving through
+   files. The surrounding glass adapts to the user's color scheme. */
+.sheet.quick-look {
+  --viewer-paper: light-dark(rgb(252 252 254 / 94%), rgb(34 34 39 / 96%));
+  --viewer-stage: light-dark(#eef0f4, #151619);
+  --viewer-w: min(1040px, max(700px, 100dvh));
+  --viewer-h: min(74dvh, calc(94dvh - 144px), 780px);
+  --inspector-w: 310px;
+  width: min(var(--viewer-w), calc(100vw - 52px));
+  max-height: 94dvh;
+  margin: auto;
+  background: var(--viewer-paper);
+  border: 1px solid var(--edge);
+  border-radius: 30px;
+  box-shadow:
+    0 28px 90px -15px rgb(4 9 20 / 30%),
+    0 6px 24px rgb(0 0 0 / 7%),
+    inset 0 0 0 0.5px var(--line);
+  animation: none;
+  transform-origin: center;
+}
+.art-frame[data-previewing] {
+  opacity: 0;
+}
+.quick-look .preview-origin {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  object-fit: contain;
+  z-index: 20;
+}
+.quick-look div.preview-origin {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  background: var(--viewer-paper);
+}
+.preview-origin .paper {
+  width: min(100cqw, 100cqh);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app:has(.quick-look[open]:not(.maximized)) > :is(.side, .workspace) {
+    transition: filter 220ms ease;
+  }
+  .app:has(.quick-look[open][data-motion='closing']:not(.maximized)) > :is(.side, .workspace) {
+    filter: none;
+  }
+  .sheet.quick-look[data-motion='opening']::backdrop {
+    animation: preview-shade 280ms ease-out both;
+  }
+  .sheet.quick-look[data-motion='closing']::backdrop {
+    animation: preview-shade 230ms ease-in reverse both;
+  }
+  .sheet.quick-look[data-motion='closing'] .sheet-inner {
+    pointer-events: none;
+  }
+  @keyframes preview-shade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+.quick-look .sheet-inner {
+  max-height: calc(94dvh - 2px);
+  padding: 0;
+  overflow: hidden;
+}
+.quick-look .sheet-title {
+  padding: 16px 20px;
+  grid-template-columns: 40px minmax(0, 1fr) max-content;
+  min-height: 72px;
+  gap: 14px;
+  background: transparent;
+}
+.quick-look .sheet-x {
+  /* Keep Close first for keyboard users, at the trailing edge visually. */
+  order: 1;
+  justify-self: center;
+}
+.media-heading {
+  display: contents;
+}
+.media-caption {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+.quick-look .sheet-title h2 {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  text-align: left;
+  font-weight: 590;
+}
+.media-caption small {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--secondary);
+  font-weight: 460;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quick-look .look-actions button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+.quick-look .look-actions .starred svg {
+  fill: #ffb324;
+  color: #ffb324;
+}
+.quick-look .icon-btn svg {
+  stroke-width: 1.85;
+}
+.look-body {
+  display: flex;
+  height: var(--viewer-h);
+  min-height: 0;
+  gap: 12px;
+  padding: 0 13px;
+}
+.quick-look .viewer {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-radius: 18px;
+  background: var(--viewer-stage);
+  overflow: hidden;
+  position: relative;
+}
+.quick-look .no-preview {
+  overflow: auto;
+  max-height: 100%;
+}
+.quick-look .viewer video {
+  background: #0a0a0b;
+}
+.quick-look .viewer pre {
+  background: var(--paper);
+}
+.look-audio {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 24px;
+  max-height: 100%;
+  overflow: auto;
+}
+.look-audio > .paper {
+  width: 80px;
+}
+.quick-look .viewer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 15px 11px;
+  min-height: 58px;
+  gap: 10px;
+}
+.look-percent {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+@media (hover: hover) {
+  .quick-look button.icon-btn:hover:not(:disabled) {
+    background: var(--active);
+  }
+}
+/* Only the gesture surface handles input, including on the thumbnail,
+   zoom detail, adjacent frames and Live Photo layer. */
+.picture-stage,
+.picture-stage :is(img, canvas, video) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.picture-stage :is(img, canvas, video) {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+.quick-look .picture-stage {
+  container-type: size;
+  touch-action: none;
+  cursor: zoom-in;
+}
+.quick-look .picture-stage.zoomed {
+  cursor: grab;
+}
+.quick-look .picture-stage.zoomed:active {
+  cursor: grabbing;
+}
+.quick-look .picture-stage > .picture-track > :is(.picture-full, .preview-underlay) {
+  pointer-events: none;
+  inset: 50% auto auto 50%;
+  transform: translate(calc(-50% + var(--photo-x)), calc(-50% + var(--photo-y))) rotate(var(--photo-rotation))
+    scale(var(--photo-scale));
+}
+.quick-look .picture-stage.quarter > .picture-track > :is(.picture-full, .preview-underlay) {
+  width: 100cqh;
+  height: 100cqw;
+}
+.quick-look.inspecting {
+  width: min(calc(var(--viewer-w) + var(--inspector-w) + 12px), calc(100vw - 52px));
+}
+.file-inspector {
+  position: relative;
+  min-height: 0;
+  width: var(--inspector-w);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 0 1px;
+  gap: 10px;
+  text-align: start;
+  scrollbar-width: thin;
+  scrollbar-color: var(--active) transparent;
+  overscroll-behavior: contain;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.file-inspector section {
+  background: light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 5%));
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 15px 16px 16px;
+  border-radius: 18px;
+}
+.quick-look .file-inspector h3 {
+  font-size: 14px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--ink);
+  margin: 0 0 13px;
+  font-weight: 570;
+}
+.file-inspector h3 svg {
+  color: var(--secondary);
+}
+.camera-title {
+  font-size: 17px;
+  display: block;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.lens {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.lens svg {
+  flex: none;
+}
+.camera-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  margin: 14px 0 2px;
+  gap: 6px;
+}
+.camera-stats > div {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.camera-stats strong {
+  font-size: 15px;
+  letter-spacing: -0.025em;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+.camera-stats small {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.file-inspector dl {
+  margin: 0;
+}
+.file-inspector dl:not(:empty) {
+  display: grid;
+  gap: 9px;
+  margin-top: 13px;
+}
+.inspector-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.inspector-row dt {
+  flex: none;
+  color: var(--secondary);
+}
+.inspector-row dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-weight: 490;
+}
+.meta-warn {
+  color: var(--secondary);
+  font-size: 13px;
+  margin: 5px 6px;
+}
+.quick-look.maximized {
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: none;
+}
+.quick-look.maximized .sheet-inner {
+  height: 100%;
+  max-height: none;
+  padding: var(--top) 0 var(--safe);
+}
+.quick-look.maximized .look-body {
+  flex: 1;
+}
+@media (max-width: 820px) {
+  .quick-look .sheet-title {
+    padding: 12px;
+    min-height: 65px;
+    gap: 10px;
+    grid-template-columns: 38px minmax(0, 1fr) max-content;
+  }
+  .quick-look .sheet-title h2 {
+    font-size: 15px;
+  }
+  .quick-look .media-caption small {
+    font-size: 11px;
+  }
+  .quick-look .look-body {
+    padding: 0 9px;
+    gap: 0;
+  }
+  .sheet.quick-look:not(.maximized) {
+    width: calc(100% - 16px);
+    border-radius: 25px;
+    max-height: calc(100dvh - var(--safe) - var(--top) - 18px);
+  }
+  .quick-look .sheet-inner {
+    max-height: calc(100dvh - var(--safe) - var(--top) - 20px);
+  }
+  .quick-look.inspecting .viewer {
+    display: none;
+  }
+  .file-inspector {
+    width: 100%;
+  }
+  .quick-look .viewer-tools {
+    padding: 8px 8px 10px;
+  }
+}
+@media (max-width: 385px) {
+  .quick-look .sheet-title {
+    gap: 7px;
+    padding-inline: 9px;
+  }
+}
+@media (max-height: 510px) {
+  .sheet.quick-look:not(.maximized) {
+    width: min(96vw, 1000px);
+    --viewer-h: calc(94dvh - 105px);
+  }
+  .quick-look .sheet-title {
+    padding-block: 5px;
+    min-height: 52px;
+  }
+  .quick-look .viewer-tools {
+    padding-block: 3px;
+    min-height: 44px;
+  }
+}
+
+/* Fit a photo to the available window. Keep the controls reachable even
+   for a panorama or a very tall screenshot. Extra space in expanded mode
+   is intentional so the frame stays put during navigation. */
+.sheet.quick-look.framed:not(.maximized) {
+  --aside: 0px;
+  --frame: 28px;
+  --available: min(1120px, max(760px, 110dvh), calc(100vw - 52px - var(--aside)));
+  --canvas-w: min(
+    calc(var(--available) - var(--frame)),
+    max(406px, calc(var(--viewer-h) * var(--view-ratio)))
+  );
+  width: calc(var(--canvas-w) + var(--frame) + var(--aside));
+}
+.sheet.quick-look.framed.inspecting {
+  --aside: calc(var(--inspector-w) + 12px);
+}
+.quick-look.framed:not(.maximized) .look-body {
+  height: min(var(--viewer-h), max(190px, calc(var(--canvas-w) / var(--view-ratio))));
+}
+@media (max-width: 820px) {
+  .sheet.quick-look.framed:not(.maximized) {
+    width: calc(100% - 16px);
+    --frame: 20px;
+    --canvas-w: calc(100vw - 16px - var(--frame));
+  }
+  .quick-look.framed.inspecting:not(.maximized) .look-body {
+    height: var(--viewer-h);
+  }
+  .quick-look .file-inspector section {
+    padding: 13px 15px;
+  }
+  .quick-look .file-inspector dl:not(:empty) {
+    gap: 7px;
+  }
+  .quick-look .file-inspector h3 {
+    margin-bottom: 10px;
+  }
+}
+
+.inspector-tools {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.sheet.quick-look.audio-view {
+  --viewer-w: 455px;
+  --viewer-h: min(335px, calc(94dvh - 144px));
+}

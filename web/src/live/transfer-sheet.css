@@ -1,0 +1,130 @@
+.transfer-sheet .sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 4px 18px 20px;
+  font-size: 14px;
+}
+.send-summary,
+.destination-head,
+.send-submit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.send-summary {
+  color: var(--secondary);
+  font-size: 12px;
+  margin-inline: 6px;
+}
+.send-summary svg {
+  color: var(--accent);
+  flex: none;
+}
+.send-summary strong {
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 520;
+  flex: 1;
+}
+.destination-head {
+  margin-top: 5px;
+  padding: 0 4px;
+}
+.destination-head .two-lines {
+  min-width: 0;
+  gap: 3px;
+}
+.destination-head strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.destination-head small,
+.send-status small {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.receiver-list {
+  max-height: clamp(145px, 38dvh, 382px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.receiver-list .pref-line {
+  font-size: 14px;
+  font-weight: 510;
+  gap: 13px;
+  min-height: 58px;
+  padding: 9px 15px;
+  transition: background-color 0.15s;
+}
+.receiver-list .pref-line:enabled:is(:hover, :focus-visible) {
+  background: var(--accent-bg);
+}
+.receiver-list .device-art {
+  width: 46px;
+  flex: none;
+}
+.receiver-list .folder-art {
+  width: 39px;
+  flex: none;
+}
+.receiver-list .pref-line .two-lines strong {
+  font-size: 14px;
+  font-weight: 560;
+}
+.receiver-list .pref-line .two-lines small {
+  font-size: 11px;
+}
+.receiver-list .pref-line > .truncate {
+  flex: 1;
+}
+.receiver-list p {
+  color: var(--secondary);
+  font-size: 13px;
+  padding: 25px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  text-align: center;
+  line-height: 1.55;
+}
+.receiver-list .text-btn {
+  margin: 6px auto 10px;
+}
+.send-presence {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.send-presence.online {
+  background: #26c46a;
+}
+.send-status {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.send-status progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.send-status.success {
+  align-items: center;
+  font-weight: 520;
+}
+.send-status.success svg {
+  color: #26bd68;
+}
+.send-submit {
+  justify-content: center;
+  margin-top: 4px;
+  padding: 1px;
+}
+.transfer-sheet .live-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

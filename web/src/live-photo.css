@@ -1,0 +1,128 @@
+.live-mark {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border: 1.5px dotted;
+  border-radius: 50%;
+  color: inherit;
+}
+.live-mark::before,
+.live-mark::after {
+  position: absolute;
+  content: '';
+  border-radius: 50%;
+  width: 65%;
+  height: 65%;
+  border: 1.3px solid currentColor;
+}
+.live-mark::after {
+  width: 20%;
+  height: 20%;
+  background: currentColor;
+}
+.thumbnail .live-mark {
+  position: absolute;
+  left: 5%;
+  top: 5%;
+  color: white;
+  width: clamp(12px, 22%, 18px);
+  height: auto;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 1px 2px #0009);
+}
+.quick-look .viewer .picture-stage > .picture-track > .live-layer {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  opacity: 0;
+  background: transparent;
+}
+.quick-look .viewer .picture-stage.quarter > .picture-track > .live-layer {
+  width: 100cqh;
+  height: 100cqw;
+}
+.quick-look .viewer .picture-stage > .picture-track > .live-layer.ready {
+  opacity: 1;
+}
+.picture-track:has(.live-layer.ready) > .picture-full:not(.live-layer) {
+  opacity: 0;
+}
+/* One fixed-width capsule. Play and volume share that space while the
+   movie runs, so neither the other tools nor the photo need to move. */
+.photo-view .viewer-tools:has(.live-controls) {
+  width: max-content;
+  flex-wrap: wrap;
+}
+.viewer-tools .live-controls {
+  width: 88px;
+}
+.viewer-tools .live-controls :is(.live-toggle, .live-sound) {
+  padding-inline: 0;
+  flex: 1;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.025em;
+  font-weight: 650;
+}
+.viewer-tools .live-controls.live-active {
+  border: 1px solid transparent;
+  color: #242326;
+}
+
+/* Fit all three capsules inside the safe area. Reserve the same space for
+   LIVE and its two playback controls, even on the smallest phones. */
+.mobile-viewer.photo-view .viewer-tools:has(> .live-controls) {
+  --tool-gap: 6px;
+  --live-width: clamp(68px, 20vw, 88px);
+  --zoom-width: clamp(40px, 11vw, 48px);
+  --divider: 5px;
+  --icons: 5;
+  /* The first two groups each have 2px of padding and a 1px border on both sides. */
+  --icon-room: calc(
+    100vw - 2 * (var(--bar-side) + var(--tool-gap)) - var(--live-width) - var(--zoom-width) - var(--divider) -
+      12px
+  );
+  --icon-width: min(38px, var(--icon-room) / var(--icons));
+  flex-wrap: nowrap;
+  gap: var(--tool-gap);
+}
+.mobile-viewer.photo-view .viewer-tools:has(.photo-actions > button:nth-of-type(3)) {
+  --icons: 6;
+}
+.mobile-viewer.photo-view .viewer-tools:has(.photo-actions > button:nth-of-type(4)) {
+  --icons: 7;
+}
+.mobile-viewer.photo-view .viewer-tools:has(> .live-controls) > [role='toolbar'] {
+  transition-property: color, background-color, border-color, box-shadow;
+  padding: 2px;
+}
+.mobile-viewer.photo-view .viewer-tools:has(> .live-controls) button {
+  min-width: 0;
+  height: 36px;
+  padding-inline: 0 !important;
+}
+.mobile-viewer.photo-view .viewer-tools:has(> .live-controls) :is(.photo-actions, .look-controls) button {
+  width: var(--icon-width);
+}
+.mobile-viewer.photo-view .viewer-tools:has(> .live-controls) .look-controls button.look-percent {
+  width: var(--zoom-width);
+}
+.mobile-viewer.photo-view .viewer-tools .live-controls {
+  width: var(--live-width);
+}
+@media (max-width: 350px) {
+  .mobile-viewer.photo-view .viewer-tools:has(> .live-controls) {
+    --tool-gap: 4px;
+    --divider: 0px;
+  }
+  .mobile-viewer.photo-view .viewer-tools:has(> .live-controls) [role='separator'] {
+    display: none;
+  }
+}

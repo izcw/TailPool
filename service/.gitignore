@@ -1,0 +1,7 @@
+/ui/*
+!/ui/.keep
+*.syso
+*.exe
+*.test
+*.test.exe
+/release/

@@ -1,0 +1,338 @@
+/* Photos and mobile video fill the dialog. Showing controls never changes the fitted image
+   or the coordinate system used for dragging and zooming. */
+.sheet.quick-look.framed.media-overlay {
+  --frame: 2px;
+  --viewer-h: min(88dvh, 100dvh - var(--top) - var(--safe) - 22px, 1040px);
+  --bar-pad: 16px;
+  --bar-top: var(--bar-pad);
+  --bar-bottom: var(--bar-pad);
+  --bar-side: var(--bar-pad);
+}
+.media-overlay .sheet-inner {
+  position: relative;
+}
+.sheet.quick-look.framed.media-overlay.maximized:not(.mobile-viewer) {
+  --bar-top: max(var(--bar-pad), var(--top));
+  --bar-bottom: max(var(--bar-pad), var(--safe));
+  --bar-side: max(var(--bar-pad), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+.quick-look.media-overlay.maximized .sheet-inner,
+.quick-look.media-overlay .look-body {
+  padding: 0;
+}
+.media-overlay .viewer {
+  border-radius: 0;
+}
+.quick-look.media-overlay.maximized .viewer {
+  background: #0b0b0d;
+}
+.media-overlay .file-inspector {
+  padding: var(--bar-top) 12px var(--bar-bottom) 0;
+}
+.media-overlay .sheet-title {
+  position: absolute;
+  inset: var(--bar-top) calc(var(--bar-side) + var(--aside, 0px)) auto var(--bar-side);
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 0;
+  padding: 0;
+  pointer-events: none;
+}
+.photo-view .sheet-title {
+  justify-content: flex-end;
+}
+:is(.media-overlay, .file-view) .media-heading,
+.quick-look .viewer .media-step,
+.media-overlay .viewer-tools {
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  --away: -6px;
+  transition:
+    opacity 160ms ease,
+    translate 190ms ease;
+}
+:is(.media-overlay, .file-view) .media-heading {
+  min-width: 0;
+  gap: 4px;
+  padding: 3px 4px 3px 17px;
+}
+:is(.media-overlay, .file-view) .media-caption {
+  gap: 0;
+}
+:is(.media-overlay, .file-view) .sheet-title h2 {
+  font-size: 13px;
+  line-height: 1.32;
+}
+/* The glass material chooses a readable foreground per photograph. */
+:is(.media-overlay, .file-view) .sheet-title :is(.sheet-x, .sheet-expand),
+:is(.media-overlay, .file-view) .media-caption small {
+  color: inherit;
+}
+:is(.media-overlay, .file-view) .media-caption small {
+  font-size: 10px;
+  line-height: 1.35;
+}
+:is(.media-overlay, .file-view) .sheet-title :is(.sheet-x, .sheet-expand) {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+:is(.media-overlay, .file-view) .sheet-title .sheet-expand {
+  margin-right: -4px;
+}
+.media-overlay .viewer-tools {
+  --away: 6px;
+  position: absolute;
+  z-index: 2;
+  left: calc((100% - var(--aside, 0px)) / 2);
+  transform: translateX(-50%);
+  bottom: var(--bar-bottom);
+  max-width: calc(100% - var(--aside, 0px) - 2 * var(--bar-side));
+  gap: 8px;
+  min-height: 0;
+  justify-content: center;
+  padding: 0;
+}
+:is(.photo-actions, .file-actions) .starred svg {
+  fill: #ffb324;
+  color: #ffb324;
+}
+.media-overlay .look-percent {
+  font-size: 13px;
+}
+.media-overlay.controls-hidden:has(.picture-stage, video):not(:has(button:focus-visible))
+  :is(.media-heading, .media-step, .viewer-tools, .look-actions) {
+  opacity: 0;
+  translate: 0 var(--away);
+  pointer-events: none;
+}
+.media-overlay.controls-hidden:not(:has(button:focus-visible)) .picture-stage {
+  cursor: none;
+}
+@media (max-width: 820px), (max-height: 510px) {
+  .sheet.quick-look.framed.media-overlay {
+    --bar-pad: 10px;
+  }
+  :is(.media-overlay, .file-view) .media-heading {
+    padding-left: 13px;
+    gap: 1px;
+  }
+}
+@media (max-width: 350px) {
+  .media-overlay .sheet-title {
+    gap: 5px;
+  }
+}
+
+.media-caption .caption-action {
+  font: inherit;
+  letter-spacing: inherit;
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  cursor: pointer;
+  padding: 0;
+}
+.media-caption .caption-action::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+.media-caption:has(.caption-action) {
+  position: relative;
+}
+.media-caption .caption-action:is(:hover, [aria-pressed='true']) {
+  color: var(--accent);
+}
+.quick-look .viewer .media-step {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  justify-content: center;
+  --away: 0px;
+}
+.quick-look .viewer .media-step.previous {
+  left: var(--bar-side, 14px);
+}
+.quick-look .viewer .media-step.next {
+  right: var(--bar-side, 14px);
+}
+.quick-look .viewer .media-step:disabled svg {
+  opacity: 0.33;
+}
+.quick-look .viewer .media-step:disabled {
+  opacity: 1;
+}
+
+.media-overlay.controls-hidden:has(.picture-stage, video):not(:has(button:focus-visible))
+  .viewer
+  .media-step {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 385px) {
+  .media-overlay .viewer-tools {
+    gap: 8px;
+  }
+}
+
+/* iPhone and compact windows use the entire visual viewport from the first
+   frame. Only the controls stay within safe areas; a photo can fill the glass. */
+.sheet.quick-look.mobile-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: var(--bg);
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  box-shadow: none;
+  animation: none;
+}
+.mobile-viewer::backdrop {
+  background: #000;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.sheet.quick-look.mobile-viewer .sheet-inner {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: var(--top) env(safe-area-inset-right, 0px) var(--safe) env(safe-area-inset-left, 0px);
+}
+.mobile-viewer .look-body {
+  min-height: 0;
+  flex: 1;
+  gap: 0;
+  padding: 0 0 10px;
+}
+.mobile-viewer .viewer {
+  border-radius: 0;
+}
+.mobile-viewer.inspecting .viewer {
+  display: none;
+}
+.mobile-viewer .file-inspector {
+  width: 100%;
+}
+.mobile-viewer .look-body > .file-inspector {
+  margin: 0 10px;
+}
+.mobile-viewer .picture-stage {
+  background: #000;
+}
+.sheet.quick-look.mobile-viewer.media-overlay,
+.sheet.quick-look.mobile-viewer.media-overlay .viewer {
+  background: #000;
+}
+/* The backdrop handles the fade to black so the letterbox bars do not
+   move across the file list with the photo. */
+.sheet.quick-look.mobile-viewer.photo-view[data-motion],
+.sheet.quick-look.mobile-viewer.photo-view[data-motion] :is(.viewer, .picture-stage) {
+  background: transparent;
+}
+.sheet.quick-look.mobile-viewer.media-overlay .sheet-inner,
+.sheet.quick-look.mobile-viewer.media-overlay .look-body {
+  padding: 0;
+}
+.sheet.quick-look.framed.mobile-viewer.media-overlay {
+  --bar-top: calc(12px + var(--top));
+  --bar-bottom: calc(16px + var(--safe));
+  --bar-side: max(
+    12px,
+    calc(env(safe-area-inset-left, 0px) + 8px),
+    calc(env(safe-area-inset-right, 0px) + 8px)
+  );
+}
+.mobile-viewer.media-overlay .viewer-tools {
+  padding: 0;
+}
+@media (max-width: 350px) {
+  .mobile-viewer.media-overlay .viewer-tools {
+    gap: 4px;
+  }
+  .mobile-viewer.media-overlay .look-percent {
+    font-size: 12px;
+  }
+}
+@media (max-height: 510px) {
+  .sheet.quick-look.framed.mobile-viewer.media-overlay {
+    --bar-top: calc(8px + var(--top));
+    --bar-bottom: calc(8px + var(--safe));
+  }
+}
+
+/* Native video controls own the lower edge and all timeline gestures. */
+.mobile-video .sheet-title {
+  flex-direction: row-reverse;
+}
+.mobile-video .sheet-title .look-actions {
+  pointer-events: auto;
+  flex: none;
+  transition: opacity 160ms ease;
+}
+.mobile-video .viewer video {
+  background: #000;
+}
+.mobile-video .no-preview {
+  color: #fff;
+}
+
+/* The photo / video info sheet replaces the stage on a narrow screen. */
+.quick-look.framed.inspecting.mobile-viewer .sheet-title {
+  display: flex;
+}
+.quick-look.framed.inspecting.mobile-viewer .media-caption {
+  margin-inline-start: auto;
+}
+.quick-look.framed.inspecting.mobile-viewer .look-actions {
+  order: -1;
+  flex: none;
+}
+
+.picture-track,
+.photo-neighbor {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.photo-neighbor {
+  pointer-events: none;
+  background: black;
+  overflow: hidden;
+}
+.photo-neighbor canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.photo-neighbor canvas:is(.ready, .failed) + .picture-loader,
+.photo-neighbor canvas:not(.failed) ~ .neighbor-name {
+  display: none;
+}
+.neighbor-name {
+  color: white;
+  font-size: 12px;
+  max-width: 85%;
+  overflow-wrap: anywhere;
+}

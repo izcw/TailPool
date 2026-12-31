@@ -1,0 +1,823 @@
+/* The glass renderer normally chooses the text contrast. Without WebGL
+   the native popover follows the page theme and has no sampled tone. */
+[data-glass-popup][data-slot='menu-content']:not([data-glass-tone]) {
+  color: var(--ink);
+}
+.popover {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  min-width: 192px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 24px);
+  outline: none;
+  animation: pop 0.16s ease-out;
+}
+/* Keep the optical layer outside the scrollport. Its oversized shadow
+   canvas otherwise makes the entire glass card pan in both directions. */
+.pf-menu-frame {
+  max-width: 100%;
+  min-width: 0;
+}
+.pf-menu-frame:not([data-glass-ready]) {
+  background: light-dark(#fffffff3, #242529f5);
+  box-shadow:
+    0 10px 35px #0002,
+    0 1px 4px #0001,
+    inset 0 1px 1px #ffffff55;
+  backdrop-filter: blur(22px) saturate(1.55);
+  -webkit-backdrop-filter: blur(22px) saturate(1.55);
+}
+.pf-menu-body {
+  padding: 6px;
+  max-height: calc(var(--menu-height, 100dvh) - 26px);
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+}
+.popover button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.popover button {
+  display: flex;
+  min-height: 40px;
+  padding: 8px 13px;
+  width: 100%;
+  border-radius: 13px;
+  justify-content: flex-start;
+  gap: 13px;
+  font-size: 14px;
+  font-weight: 490;
+  text-align: left;
+}
+.popover button span {
+  flex: 1;
+}
+.popover button:disabled:has(small) {
+  color: var(--secondary);
+  opacity: 0.82;
+}
+.popover button > small {
+  font-size: 11px;
+  font-weight: 430;
+  color: var(--dim);
+}
+.popover .new-group {
+  margin-top: 5px;
+  position: relative;
+}
+.popover .new-group:before {
+  content: '';
+  position: absolute;
+  height: 1px;
+  background: var(--line);
+  width: calc(100% - 20px);
+  top: -3px;
+  left: 10px;
+}
+.popover button:enabled:is(:hover, :focus-visible) {
+  background: var(--active);
+}
+.popover.floating button {
+  min-height: 44px;
+  font-size: 15px;
+}
+.sheet {
+  padding: 0;
+  max-height: 90dvh;
+  width: min(430px, calc(100% - 32px));
+  max-width: none;
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 28px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 14px 80px #16172733;
+  overflow: hidden;
+  animation: pop 0.2s ease-out;
+}
+.sheet::backdrop {
+  background: #1417243d;
+  backdrop-filter: blur(7px) saturate(0.88);
+  -webkit-backdrop-filter: blur(7px) saturate(0.88);
+}
+.sheet-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(90dvh - 2px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* The glass buttons paint a larger canvas for their shadows. Clip that
+   overhang at the padded row, before it reaches the dialog's scroll area. */
+.sheet:not(.quick-look) > .sheet-inner > :is(.sheet-title, .sheet-body, .name-form) {
+  overflow-x: clip;
+}
+.sheet-title {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 15px 17px 12px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+}
+.sheet-title .icon-btn {
+  background: var(--paper);
+  height: 37px;
+  width: 37px;
+  box-shadow: var(--shadow-soft);
+}
+.sheet-title .icon-btn:last-child {
+  justify-self: end;
+}
+.sheet-title h2 {
+  font-size: 17px;
+  text-align: center;
+  line-height: 1.45;
+  font-weight: 620;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-body {
+  padding: 5px 21px 24px;
+}
+.sheet h3 {
+  font-size: 19px;
+  font-weight: 580;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sheet .primary-round,
+.primary-action {
+  background: var(--accent);
+  color: white;
+}
+.primary-action,
+.sub-action {
+  border-radius: 16px;
+  font-size: 15px;
+  font-weight: 560;
+  min-height: 48px;
+  width: 100%;
+  padding: 8px 15px;
+}
+.sub-action {
+  background: var(--paper);
+}
+.destructive {
+  background: #f63c40;
+}
+.footnote {
+  font-size: 13px;
+  color: var(--secondary);
+  margin: 5px 0;
+  line-height: 1.65;
+}
+.footnote.padded {
+  padding: 7px 23px;
+}
+.subheading {
+  min-height: 34px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--secondary);
+  margin: 4px 6px;
+  font-weight: 490;
+}
+.preview-share {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+.preview-share .subheading {
+  justify-content: flex-start;
+  align-self: stretch;
+}
+.preview-location {
+  margin: 12px auto 4px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.preview-share .pf-field {
+  width: 100%;
+}
+.subheading:not(:first-child) {
+  margin-top: 15px;
+}
+.panel-list {
+  background: var(--paper);
+  padding: 6px;
+  border-radius: 18px;
+}
+.chooser {
+  display: flex;
+  min-height: 63px;
+  padding: 9px 12px;
+  gap: 13px;
+  border-radius: 14px;
+  text-align: left;
+  justify-content: flex-start;
+  font-weight: 530;
+  width: 100%;
+}
+.chooser .two-lines {
+  gap: 3px;
+}
+.chooser .folder-art {
+  width: 40px;
+}
+.chooser .device-art {
+  width: 48px;
+}
+.chooser > svg:last-child {
+  margin-left: auto;
+}
+.chooser .truncate {
+  flex: 1;
+}
+.chooser:not(:disabled):hover,
+.sub-action:hover {
+  background-color: var(--hover);
+}
+.empty-line {
+  padding: 21px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--secondary);
+}
+.connection-form {
+  display: flex;
+  gap: 10px;
+  flex-direction: column;
+}
+.sheet input:not(:where(.pf-field *, .markdown-body *, .md-link *)) {
+  background: var(--paper);
+  border-radius: 15px;
+  font-size: 16px;
+  width: 100%;
+  min-height: 49px;
+  padding: 13px 16px;
+}
+.sheet input:not(:where(.pf-field *, .markdown-body *, .md-link *)):focus {
+  box-shadow: 0 0 0 2px #2487fb5c;
+}
+.name-form {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-direction: column;
+  padding: 12px 24px 30px;
+}
+:is(.name-form, .info-body) > .device-art {
+  width: 112px;
+}
+:is(.name-form, .info-body) > .folder-art {
+  width: 91px;
+}
+:is(.name-form, .info-body) > .thumbnail {
+  width: 100px;
+  height: 85px;
+}
+:is(.name-form, .no-preview, .info-body) > .paper {
+  width: 79px;
+}
+.target-path {
+  margin: 0 0 10px 6px;
+  min-height: 37px;
+  display: flex;
+  align-items: center;
+  font-weight: 540;
+  overflow-wrap: anywhere;
+}
+.target-path button {
+  height: 36px;
+}
+.destination-list {
+  max-height: 42dvh;
+  overflow: auto;
+  margin-bottom: 16px;
+}
+.destination-list .chooser {
+  min-height: 56px;
+}
+.info-body,
+.confirm-sheet .sheet-body,
+.no-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.info-body .meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.info-body dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px 20px;
+  border-radius: 18px;
+  align-items: center;
+  background: var(--paper);
+  padding: 18px;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 8px 0;
+}
+.info-body dt {
+  text-align: left;
+  color: var(--secondary);
+}
+.info-body dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.confirm-sheet {
+  width: min(380px, calc(100% - 38px));
+}
+.confirm-sheet p,
+.no-preview p {
+  font-size: 14px;
+  color: var(--secondary);
+  line-height: 1.7;
+}
+.confirm-actions {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  margin-top: 9px;
+}
+.confirm-actions .sub-action,
+.confirm-actions .primary-action {
+  flex: 1;
+}
+.preview-sheet {
+  width: min(820px, calc(100% - 45px));
+}
+/* Some compositors ignore backdrop-filter on the native dialog backdrop.
+   Blur only the real page surfaces. The top-layer dialog remains sharp. */
+:is(.preview-sheet, .sharing-sheet)::backdrop {
+  background: light-dark(rgb(104 113 133 / 16%), rgb(5 7 14 / 37%));
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+}
+@supports selector(:has(*)) {
+  /* Settings sit beside the drive, while the folder picker is inside it. */
+  .live-drive:has(~ .sharing-sheet[open]),
+  .app:has(:is(.preview-sheet, .sharing-sheet)[open]:not(.maximized)) > :is(.side, .workspace, .mobile-tabs) {
+    filter: blur(10px) saturate(1.3);
+  }
+  :is(.preview-sheet, .sharing-sheet)::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.picture-stage {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.picture-stage > .picture-track > :where(img.picture-full, .preview-underlay) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+  opacity: 0;
+}
+.picture-stage > .picture-track > .ready {
+  opacity: 1;
+}
+.picture-loader {
+  width: 23px;
+  height: 23px;
+  border: 2px solid var(--active);
+  border-top-color: var(--secondary);
+  border-radius: 50%;
+  animation:
+    spin 0.75s linear infinite,
+    appear-loader 0.15s ease 0.14s both;
+}
+@keyframes appear-loader {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.preview-underlay.ready ~ .picture-loader {
+  display: none;
+}
+.viewer {
+  min-height: 200px;
+  height: min(65dvh, 735px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--paper);
+}
+.viewer video,
+.viewer img,
+.viewer iframe,
+.viewer pre,
+.viewer textarea {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.viewer video {
+  background: #0b0b0e;
+}
+.viewer pre,
+.viewer textarea {
+  font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.85;
+  padding: 25px 30px;
+  resize: none;
+  font-size: 16px;
+  overflow: auto;
+}
+.viewer-tools,
+.guard {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 10px;
+  padding: 9px;
+  min-height: 58px;
+}
+.guard button {
+  font-size: 14px;
+  font-weight: 530;
+}
+.no-preview {
+  padding: 20px;
+  max-width: 310px;
+}
+.no-preview .primary-action {
+  width: auto;
+  margin-top: 12px;
+}
+.toast {
+  position: absolute;
+  z-index: 8;
+  align-items: center;
+  display: flex;
+  gap: 7px;
+  bottom: 21px;
+  padding: 6px 8px;
+  align-self: center;
+  border-radius: 40px;
+  box-shadow: var(--shadow-pop);
+}
+.selection {
+  position: absolute;
+  bottom: 22px;
+  z-index: 8;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.selected-count {
+  font-weight: 540;
+  white-space: nowrap;
+  min-width: 70px;
+}
+.move-submit {
+  margin: 12px auto 0;
+  display: flex;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  max-width: calc(100% - 42px);
+  transform: translateX(-50%);
+  bottom: calc(86px + var(--safe));
+  font-size: 14px;
+  font-weight: 520;
+  padding: 12px 21px;
+  min-height: 44px;
+  width: max-content;
+  z-index: 10;
+  pointer-events: none;
+}
+.drop-mask {
+  position: absolute;
+  inset: 12px;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent-bg) 90%, transparent);
+  border-radius: 24px;
+  pointer-events: none;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 570;
+}
+@keyframes pop {
+  from {
+    opacity: 0.3;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+@media (max-width: 620px) {
+  .popover:not(.floating) button {
+    min-height: 45px;
+    font-size: 16px;
+  }
+  .sheet {
+    width: 100%;
+    margin: auto 0 0;
+    border-radius: 30px 30px 0 0;
+    border-bottom: none;
+    animation: rise 0.22s ease-out;
+    max-height: 94dvh;
+  }
+  .sheet-inner {
+    max-height: calc(94dvh - 2px);
+    padding-bottom: var(--safe);
+  }
+  .sheet-title {
+    padding: 17px 17px 12px;
+  }
+  .sheet-title h2 {
+    font-size: 17px;
+  }
+  .sheet-body {
+    padding-bottom: 24px;
+  }
+  .name-form {
+    min-height: 252px;
+  }
+  .viewer {
+    height: calc(93dvh - 143px - var(--safe));
+  }
+  .viewer pre,
+  .viewer textarea {
+    padding: 20px;
+  }
+  .confirm-sheet {
+    margin: auto;
+    width: calc(100% - 50px);
+    border-radius: 26px;
+    max-width: 390px;
+    animation: pop 0.2s ease-out;
+  }
+  .confirm-sheet .sheet-inner {
+    padding-bottom: 0;
+  }
+  .confirm-sheet .sheet-title {
+    padding-bottom: 6px;
+  }
+  .confirm-sheet .sheet-body {
+    gap: 14px;
+  }
+  .primary-action,
+  .sub-action {
+    font-size: 16px;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(60px);
+    opacity: 0;
+  }
+}
+
+.pdf-preview {
+  display: flex;
+  position: relative;
+  height: 100%;
+  width: 100%;
+  background: var(--inset);
+}
+.pdf-page {
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  align-items: flex-start;
+  scrollbar-width: thin;
+}
+.pdf-page canvas {
+  flex: none;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  margin: auto;
+}
+.pdf-page canvas.zoomed {
+  width: 160%;
+  max-width: none;
+  max-height: none;
+  height: auto;
+  margin: 0 auto;
+}
+.pdf-actions {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  right: 13px;
+  bottom: 13px;
+  padding: 2px;
+  border-radius: 24px;
+}
+.pdf-actions span {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  font-size: 13px;
+}
+.pdf-loading {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+.sheet:focus {
+  outline: none;
+}
+
+.file-row.is-focused .slide-contents {
+  background: var(--active);
+}
+.narrow .file-row.is-focused:not(.swiped) .slide-contents {
+  box-shadow: 0 0 0 4px var(--active);
+  border-radius: 14px;
+}
+.swipe-actions {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  overflow: hidden;
+}
+.swipe-action {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.swipe-action > span {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  color: #fff;
+  background: #c7c8ce;
+}
+.swipe-action.favorite > span {
+  background: #ffa112;
+}
+.swipe-action.delete > span {
+  background: #ff3b3e;
+}
+.swipe-action.favorite svg.lucide-star {
+  fill: white;
+}
+.swipe-action.more svg {
+  background: white;
+  color: #c2c4ca;
+  border-radius: 100%;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+}
+.swipe-action small {
+  font-size: 12px;
+  color: var(--secondary);
+  line-height: 1.25;
+}
+.swipe-action:active span {
+  transform: scale(0.92);
+}
+.narrow .grid .file-row {
+  overflow: hidden;
+}
+.narrow .swiped .slide-contents {
+  background: light-dark(#e5e5ea, #313136);
+}
+/* Slide the complete row. Changing label widths, hiding the thumbnail,
+   or right-aligning children here would counteract the translation. */
+.narrow .swipe-actions .swipe-action {
+  padding: 0;
+}
+@media (max-width: 367px) {
+  .swipe-action > span {
+    width: 46px;
+    height: 46px;
+  }
+}
+.swipe-action small {
+  white-space: nowrap;
+}
+:root[lang='en'] .swipe-action small {
+  font-size: 11px;
+  letter-spacing: -0.025em;
+}
+
+/* The name field and Save must fit together even above a tall IME. */
+.sheet:has(.name-form, .share-confirm, .paste-path, .preview-share) input {
+  font-size: 16px;
+}
+.sheet[data-keyboard]:has(.name-form, .share-confirm, .paste-path, .preview-share) {
+  top: var(--keyboard-top);
+  bottom: var(--keyboard-bottom);
+  max-height: calc(var(--keyboard-height) - 6px);
+  animation: none;
+}
+.sheet[data-keyboard]:has(.name-form, .share-confirm, .paste-path, .preview-share) .sheet-inner {
+  max-height: calc(var(--keyboard-height) - 8px);
+  padding-bottom: 0;
+}
+.sheet[data-keyboard] .name-form {
+  min-height: auto;
+  gap: 14px;
+  padding-block: 0 18px;
+}
+.sheet[data-keyboard='compact'] .name-form > :not(.pf-field, .error) {
+  display: none;
+}
+.new-share[data-keyboard='compact']:has(.share-confirm) :is(.storage-title small, .storage-title strong) {
+  display: none;
+}
+.new-share[data-keyboard='compact']:has(.share-confirm) .storage-title {
+  padding: 0;
+  position: absolute;
+  z-index: 1;
+}
+.new-share[data-keyboard='compact'] .share-confirm {
+  margin: 0 0 4px;
+  gap: 6px;
+  padding-left: 44px;
+}
+.sheet[data-keyboard='compact'] .sheet-title {
+  padding-block: 6px;
+}
+@media (max-height: 340px) {
+  .sheet .name-form {
+    min-height: auto;
+    gap: 8px;
+    padding-block: 0 10px;
+  }
+  .name-form > :not(.pf-field, .error) {
+    display: none;
+  }
+}
+
+.preview-object .pdf-preview {
+  height: 154px;
+  background: transparent;
+  pointer-events: none;
+}
+.preview-object .pdf-page {
+  overflow: hidden;
+  padding: 0;
+}
+.preview-object .pdf-page canvas {
+  object-fit: contain;
+  width: auto;
+  height: 100%;
+}

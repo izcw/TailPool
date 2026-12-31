@@ -1,0 +1,152 @@
+<p align="center">
+  <img src="web/public/icon.png" alt="TailPool 蓝色文件夹图标" width="96">
+</p>
+
+<h1 align="center">TailPool</h1>
+
+<p align="center">
+  用 Tailscale 连接自己的电脑，在手机或浏览器里管理文件。
+</p>
+<p align="center">
+  <a href="https://github.com/izcw/TailPool/releases/latest">下载最新版</a> ·
+  <a href="#快速上手">快速上手</a> ·
+  <a href="#常见问题">常见问题</a> ·
+  <a href="service/START-HERE.txt">完整使用教程</a>
+</p>
+
+TailPool 让 Windows、macOS 和 Linux 电脑直接提供文件。比如，你可以在路上用 iPhone 查阅家里电脑上的 PDF，也可以用手机把一份文件从台式机传到笔记本。两台电脑之间直接传输，手机只负责选择文件和查看进度。
+
+每台提供文件的电脑运行一个程序。手机用浏览器访问，无需另外部署中心服务器，也不需要在路由器上开放公网端口。
+
+![桌面端的共享文件夹、设备侧栏和资源监控](docs/images/desktop.png)
+
+| 选择设备 | 长按操作文件 | 浏览照片和视频 |
+| :---: | :---: | :---: |
+| ![手机上的多设备首页](docs/images/devices.png) | ![长按文件后打开操作菜单](docs/images/menu.png) | ![查看照片和视频缩略图](docs/images/photos.png) |
+
+<sub>截图来自 v0.5.10 的示例文件库，设备名称、地址和内容均为演示数据。</sub>
+
+## 下载和安装
+
+选择**存放文件的电脑**所用的系统和处理器。压缩包解压后即可运行。
+
+| 平台 | v0.5.10 下载 | 启动方式 |
+| --- | --- | --- |
+| Windows 10 / 11 | [x64（Intel / AMD）](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-Windows-x64.zip) · [ARM64](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-Windows-ARM64.zip) | 解压到固定目录，双击 `TailPool.exe` |
+| macOS 13 及以上 | [通用版（Apple 芯片 / Intel）](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-macOS-Universal.zip) | 解压，将 `TailPool.app` 移入「应用程序」后打开 |
+| Linux | [x64](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-Linux-x64.tar.gz) · [ARM64](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-Linux-ARM64.tar.gz) | 解压，在程序目录运行 `./TailPool` |
+| 手机 | 无需下载桌面包 | 在浏览器中打开电脑显示的共享地址 |
+
+[全平台合集](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-All.zip) · [压缩包 SHA-256 校验值](https://github.com/izcw/TailPool/releases/download/v0.5.10/TailPool-0.5.10-SHA256SUMS.txt) · [版本说明](https://github.com/izcw/TailPool/releases/tag/v0.5.10)
+
+当前为个人测试版。Windows 程序未做 Authenticode 签名，macOS 应用未做 Developer ID 签名或公证。请从本仓库的 Releases 下载，核对校验值并保留系统安全保护。
+
+<details>
+<summary>如何校验下载文件</summary>
+
+在下载目录运行对应命令，将输出与上方校验文件中同名压缩包的值比较。使用 ARM64 版本时，请替换文件名。
+
+```powershell
+# Windows PowerShell
+Get-FileHash .\TailPool-0.5.10-Windows-x64.zip -Algorithm SHA256
+```
+
+```sh
+# macOS
+shasum -a 256 TailPool-0.5.10-macOS-Universal.zip
+
+# Linux
+sha256sum TailPool-0.5.10-Linux-x64.tar.gz
+```
+
+压缩包内的 `SHA256.txt` 用于校验解压后的程序，数值与压缩包的校验值不同。
+
+</details>
+
+## 快速上手
+
+### 1. 连接自己的设备
+
+在电脑和手机上[安装 Tailscale](https://tailscale.com/download)，使用同一个个人账号登录并连接。启动 TailPool 后，电脑会打开本机管理页。TailPool 复用 Tailscale 的登录状态。若刚完成登录，打开「设置 → 本机 → 共享设置」，点击刷新。
+
+> [!IMPORTANT]
+> 仅在自己信任的设备间开启共享。开启后，同账号下网络策略允许的个人设备可以查看可选目录的名称，还可以选择已有目录或新建共享。请先确认这些设备都由你控制。带标签的节点和其他账号的设备不受支持。
+
+### 2. 共享第一个文件夹
+
+在电脑上进入本机，点击「＋ → 新建共享文件夹 → 在本机选择文件夹」。建议先选择一个测试目录，点击「共享此文件夹」，再到「共享设置」打开「开始共享」。
+
+| 权限 | 允许的操作 |
+| --- | --- |
+| 只读 | 浏览、预览、下载。选择已有文件夹时默认使用此权限 |
+| 可上传 | 在只读基础上，可新建文件和文件夹、上传、接收传输，不覆盖同名文件 |
+| 读写 | 还可以编辑支持的文本、移动和删除项目。「新建并共享」默认使用此权限 |
+
+共享目录可能包含隐藏文件。请勿共享存放密码、私钥或启动脚本的目录。可以随时在电脑上调整权限或解除共享，解除共享会保留原文件。
+
+### 3. 在手机上打开
+
+1. 确认手机上的 Tailscale 已连接，用相机扫描共享设置中的二维码，或在浏览器输入完整的共享地址，形如 `http://100.x.x.x:8787/`。
+2. 点设备名称进入共享文件夹。轻点预览，长按打开操作菜单。需要批量操作时，点右上角「… → 选择」。
+3. 在 iPhone 上，可用 Safari 的「分享 → 添加到主屏幕」保存入口。建议选择一台经常在线的电脑作为入口。
+
+电脑上以 `127.0.0.1` 开头的管理地址仅供本机使用，可能包含管理密钥，请勿转发。二维码只包含共享网址，扫码的设备仍须通过 Tailscale 身份和网络策略检查。
+
+### 4. 从手机添加目录或传文件
+
+- **新建共享**　电脑已开启共享时，即使还没有共享文件夹，也可从手机进入设备一级目录，点「… → 新建共享文件夹」。选磁盘和路径，点「共享此文件夹」，或点「新建文件夹 → 新建并共享」。
+- **手机上传**　进入允许上传的文件夹，点「… → 上传文件」。设备一级目录只管理共享入口。
+- **跨电脑传输**　在两台电脑上分别运行 TailPool 并开启共享。在设备首页点「＋」添加对方，长按或右键源文件，点「传输」，选择目标设备和可写目录。源文件会保留。
+- **快速剪贴板**　两端打开同一台电脑的「快速剪贴板」，粘贴文字、链接或添加附件，手动点发送。记录保留在服务电脑内存中，1 小时后自动清除，停止共享或退出时也会清空。
+
+## 浏览和编辑
+
+- **文件管理**　支持网格与列表、搜索、收藏、最近使用和传输记录。电脑上拖动框选，手机上长按后继续移动可拖拽。切换页面后回到设备，可继续浏览上次的目录。
+- **预览和编辑**　查看照片、音视频、PDF、部分 Office 文档、压缩包和自包含的 GLB 模型。在读写目录中编辑文本或 Markdown，按 Ctrl / ⌘ + S 保存。
+- **实况照片**　通过普通上传提交包含动态资源的实况文件，例如 `.livp`，在大图底部点 LIVE 播放。若 Safari 只提供静态照片，服务端无法还原缺失的动态片段。
+- **同机移动**　剪切后到目标目录粘贴。按 Esc 或点「取消剪切」可恢复原状态，2 分钟内未粘贴也会自动取消。
+
+## 常见问题
+
+**设备显示在线，为什么打不开文件夹？**
+
+绿点只表示 Tailscale 在线。检查目标电脑是否休眠、TailPool 是否仍在运行、共享是否开启，以及 Tailscale 网络策略和系统防火墙是否允许目标 TCP 端口（默认 8787）。请使用共享设置显示的实际地址。
+
+**怎样停止访问？**
+
+关闭浏览器后服务仍在运行。在电脑「共享设置」关闭共享，或到「设置 → 本机」退出程序。移除设备快捷方式不会撤销网络访问权限。
+
+**误删文件后如何找回？**
+
+在服务电脑上打开原父目录下的 `PF-TRASH`，按时间查找并手动恢复。这里也保存编辑前的备份，不自动清空。请另行备份重要文件。
+
+**没有桌面的 Linux 服务器怎么设置？**
+
+在解压目录执行 `./TailPool --no-browser` 并保持进程运行。用 SSH 将终端提示的本机管理端口转发到自己电脑上的相同端口，再打开终端输出的完整管理网址。例如管理端口为 49152 时，运行 `ssh -N -L 49152:127.0.0.1:49152 user@server`。不要公开管理端口或管理网址。
+
+**如何升级？**
+
+从 0.4.x 或 0.5.x 升级时，先退出旧程序，解压新版到原位置，重新打开并刷新手机页面。若已启用登录自启动，请重新开关一次以更新路径。更早版本请先查看[升级说明](service/START-HERE.txt)。
+
+## 从源码运行
+
+当前发布版由 [Go 桌面服务](service/README.md) 和 [React 网页界面](web/README.md) 组成。建议使用 Node.js 24、Go 1.26 或更高版本。
+
+```sh
+git clone https://github.com/izcw/TailPool.git
+cd TailPool/web
+npm ci
+npm run build:service
+cd ../service
+go run -tags nodynamic .
+```
+
+仅体验示例界面时，在 `web/` 下运行 `npm run dev`。示例数据与电脑的真实共享目录相互独立。
+
+| 任务 | 命令 |
+| --- | --- |
+| 前端单元测试 | 在 `web/` 下运行 `npm test` |
+| Go 服务测试 | 构建网页资源后，在 `service/` 下运行 `go test -tags nodynamic ./...` |
+| 构建全部桌面包 | 在装有 zip 和 GNU tar 的 Linux 上进入 `web/`，运行 `npm run build:desktop`。产物位于 `service/release/` |
+
+更多细节见[使用教程](service/START-HERE.txt)、[服务架构与构建](service/README.md)和[网页开发说明](web/README.md)。仓库中的 SwiftUI 工程和 `iphone/` 为早期客户端开发资料，当前手机版使用浏览器访问，无需安装 Expo Go。

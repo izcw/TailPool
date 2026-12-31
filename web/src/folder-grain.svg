@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">
+  <filter id="frost" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".86" numOctaves="3" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+    <feComponentTransfer>
+      <feFuncR type="linear" slope="2.3" intercept="-.65"/>
+      <feFuncG type="linear" slope="2.3" intercept="-.65"/>
+      <feFuncB type="linear" slope="2.3" intercept="-.65"/>
+      <feFuncA type="linear" slope="0" intercept=".055"/>
+    </feComponentTransfer>
+  </filter>
+  <rect width="100%" height="100%" filter="url(#frost)"/>
+</svg>

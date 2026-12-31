@@ -1,0 +1,366 @@
+/* The folder never owns a hit target. The row handles clicks, selection,
+   long press, drag and keyboard focus just as it does for other file types. */
+.folder-art {
+  --open: 0;
+  width: 100%;
+  aspect-ratio: 1.2;
+  position: relative;
+  display: block;
+  flex: none;
+  pointer-events: none;
+  container-type: inline-size;
+  isolation: isolate;
+}
+.folder-art::before,
+.folder-art::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 80% 6.5% 3%;
+  border-radius: 26%;
+  background: #15223738;
+  filter: blur(3px);
+}
+.folder-art::after {
+  inset: 88% 10% 4%;
+  filter: blur(6px);
+  box-shadow: 0 4px 7px #1c2c4833;
+}
+.folder-art > svg {
+  position: absolute;
+}
+.folder-back,
+.folder-hinge {
+  position: absolute;
+  inset: 3% 2% 4%;
+}
+.folder-back {
+  background: #288ef2;
+}
+/* Only the coloured insert is diffused. The rim and exposed paper
+   stay sharp. The shared SVG supplies blur at the scale of each icon. */
+.folder-back .folder-satin {
+  scale: 1.07;
+  transform-origin: center 18%;
+}
+.folder-back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    url('./folder-grain.svg') repeat,
+    linear-gradient(160deg, #f5fbff36, #b4d9ff1b 50%, transparent);
+}
+.folder-back svg {
+  z-index: 1;
+}
+.folder-back svg,
+.folder-rim,
+.folder-satin,
+.folder-glass {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.folder-satin {
+  background: url('./folder-satin.svg') 50% 0 / 122% 117% no-repeat;
+}
+.folder-art[data-badge='photos'] .folder-satin {
+  background-position: 88% 25%;
+  transform: scaleX(-1);
+  filter: hue-rotate(19deg) saturate(0.88);
+}
+.folder-art[data-badge='film'] .folder-satin {
+  background-position: 18% 10%;
+  filter: hue-rotate(31deg) brightness(0.86);
+}
+.folder-art[data-badge='download'] .folder-satin {
+  background-position: 85% 8%;
+  filter: hue-rotate(-14deg);
+}
+.folder-art[data-badge='apps'] .folder-satin {
+  background-position: 2% 30%;
+  transform: scaleX(-1);
+}
+
+/* Leave room above the shoulders while keeping the rising sheets and
+   their shadows inside the pocket, including mid-transition. */
+.folder-stack {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(-45% 0 6%);
+  z-index: 1;
+}
+
+/* Each real file has a fixed center line. Its exposed header is the only
+   part above the following sheet, with no horizontal slide or rotation. */
+.folder-leaf {
+  position: absolute;
+  inset: 0 7% auto;
+  height: 74%;
+  border-radius: 7.5% / 10%;
+  overflow: hidden;
+  background: linear-gradient(168deg, #fff, color-mix(in srgb, var(--ink-file) 6%, #f8fbff) 32%, #fff);
+  box-shadow:
+    0 1px 5px #00265829,
+    0 0 1px #15305147;
+  /* Widen just the exposed strips in a closed photo stack. At full
+     extension both kinds of folder have the same headroom. */
+  transform: translateY(
+    calc(var(--rest) - var(--rise) * var(--open) * var(--reach, 1) - var(--peek, 0%) * (1 - var(--open)))
+  );
+}
+.with-photos .leaf-back,
+.folder-art[data-files='1'] .with-photos .leaf-front {
+  --peek: 8%;
+}
+.with-photos .leaf-middle {
+  --peek: 6%;
+}
+.with-photos .leaf-front {
+  --peek: 4%;
+}
+/* At full lift the top edge sits at most 6% of a sheet above the
+   artwork. Keep the 16.5% header pitch across two and three files. */
+.leaf-back {
+  z-index: 1;
+  inset-inline: 12%;
+  --rest: 25%;
+  --rise: 31%;
+  --delay: 18ms;
+}
+.leaf-middle {
+  z-index: 2;
+  inset-inline: 9.5%;
+  --rest: 31%;
+  --rise: 20.5%;
+  --delay: 61ms;
+}
+.leaf-front {
+  z-index: 3;
+  --rest: 37%;
+  --rise: 10%;
+  --delay: 104ms;
+}
+.folder-art[data-files='1'] .leaf-front {
+  --rest: 32%;
+  --rise: 21%;
+  --delay: 12ms;
+}
+.folder-art[data-files='2'] .leaf-middle {
+  --rest: 28%;
+  --rise: 26%;
+  --delay: 16ms;
+}
+.folder-art[data-files='2'] .leaf-front {
+  --rest: 34%;
+  --rise: 15.5%;
+  --delay: 64ms;
+}
+.leaf-type {
+  display: flex;
+  align-items: center;
+  height: 16.5%;
+  gap: 9%;
+  padding: 0 10%;
+  font-size: 6.55cqw;
+  font-weight: 650;
+  line-height: 1;
+  color: var(--ink-file);
+}
+.leaf-type::after {
+  content: '';
+  background: currentColor;
+  opacity: 0.23;
+  height: 17%;
+  border-radius: 10px;
+  flex: 1;
+}
+.leaf-front::after {
+  content: '';
+  position: absolute;
+  inset: 18% 10% 20%;
+  background:
+    linear-gradient(#aabace 0 0) left 0 / 100% 7%,
+    linear-gradient(#ccd7e6 0 0) left 26% / 84% 5%,
+    linear-gradient(#ccd7e6 0 0) left 52% / 94% 5%,
+    linear-gradient(#ccd7e6 0 0) left 78% / 65% 5%;
+  background-repeat: no-repeat;
+}
+.folder-leaf img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  opacity: 0;
+  object-fit: cover;
+  object-position: 50% 45%;
+  transition: opacity 0.18s;
+}
+.folder-leaf.video-leaf {
+  background: linear-gradient(150deg, #242744, #5576a5 63%, #90ade5);
+}
+.video-leaf .leaf-type {
+  color: #fff;
+}
+.leaf-type,
+.leaf-front::after {
+  opacity: min(1, calc(var(--open) * 2));
+  transition: opacity 155ms ease-out;
+}
+
+/* Frost the photo itself, keeping the thin rim and rounded crop sharp.
+   The overscan fills the edges of a blurred image without white fringes. */
+.folder-leaf .leaf-photo {
+  background: light-dark(#e7eef6, #273040);
+  filter: blur(calc(2.1cqw * (1 - var(--open)))) saturate(calc(1.16 - 0.16 * var(--open)));
+  transform-origin: 50% 58%;
+  scale: calc(1.16 - 0.16 * var(--open));
+}
+.folder-leaf .leaf-photo.ready {
+  opacity: 1;
+}
+.folder-leaf:has(> .leaf-photo.ready)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  opacity: calc(1 - var(--open));
+  background:
+    url('./folder-grain.svg') repeat,
+    linear-gradient(150deg, #ffffff54, #eff9ff26 52%, #bfd4ed30);
+  box-shadow: inset 0 0.8px 0.65px #fff9;
+}
+.folder-hinge {
+  inset-block-start: 28%;
+  z-index: 4;
+  /* Keep the camera and hinge on the same lower seam. */
+  perspective: 330cqw;
+  perspective-origin: 50% 100%;
+}
+.folder-cover {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transform: rotateX(calc(-44deg * var(--open)));
+}
+.folder-glass {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+.folder-diffuser {
+  position: absolute;
+  inset: -36% -6% -12%;
+  filter: blur(8cqw) saturate(145%);
+  background: #488fde;
+}
+.folder-reflection {
+  position: absolute;
+  inset: 8% 11% 0;
+  opacity: var(--open);
+  background: linear-gradient(152deg, #f2f6ff, #e3e9fa);
+  transition: opacity 270ms;
+}
+.folder-art:has(.leaf-front > .leaf-photo.ready) .folder-reflection {
+  opacity: calc(0.53 + 0.47 * var(--open));
+}
+.folder-reflection canvas {
+  width: 100%;
+  height: 100%;
+}
+.folder-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    url('./folder-grain.svg') repeat,
+    radial-gradient(ellipse 100% 112% at 21% 107%, light-dark(#ffffffdc, #151926a1), transparent),
+    linear-gradient(
+      173deg,
+      light-dark(#fcffff14, #17244324),
+      light-dark(#f5faff88, #18243c9b) 36%,
+      light-dark(#fafcffec, #121725ed) 74%,
+      light-dark(#f3f7fcf9, #0e1220fb)
+    );
+  z-index: 1;
+}
+.folder-glass::after,
+.page-paper::before {
+  content: '';
+  position: absolute;
+  /* Extend the reflection so its diagonal fades before either edge. */
+  inset: 0 -40%;
+  background: linear-gradient(109deg, transparent 28%, light-dark(#ffffff52, #ffffff2e) 45%, transparent 62%);
+  transform: translateX(calc(-25% + 46% * var(--open)));
+}
+.folder-glass::after {
+  z-index: 2;
+}
+.folder-rim {
+  filter: drop-shadow(0 0.45px 0.7px #24448126);
+}
+.folder-art .folder-mark {
+  position: absolute;
+  left: 38.5%;
+  bottom: 15%;
+  width: 23%;
+  height: 39%;
+  color: light-dark(#294d71a6, #ecf3ffb8);
+  stroke-width: 1.75;
+  filter: drop-shadow(0 0.65px 0.1px light-dark(#ffffffd1, #10152c99));
+}
+
+/* Folders open and documents catch the same light while selected. */
+.files .open-item[aria-pressed='true'] :is(.folder-art, .paper),
+.files .file-row.in-box :is(.folder-art, .paper) {
+  --open: 1;
+}
+.files.list {
+  --reach: 0.82;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .files .open-item:focus-visible :is(.folder-art, .paper),
+  .files .file-row.drop-target .folder-art {
+    --open: 1;
+  }
+  @media (hover: hover) {
+    .files .file-row:not([data-drag-source]) .open-item:hover :is(.folder-art, .paper) {
+      --open: 1;
+    }
+  }
+  @media (hover: none) {
+    .files .file-row:not(.swiped) .open-item:not([aria-pressed='true']):active :is(.folder-art, .paper) {
+      --open: 0.83;
+    }
+  }
+  .files .folder-leaf {
+    transition: transform calc(300ms + 200ms * var(--open)) cubic-bezier(0.2, 0.8, 0.22, 1.07)
+      calc((1 - var(--open)) * (104ms - var(--delay)) + var(--open) * var(--delay));
+  }
+  /* Hold the haze while the lid starts to open. Refrost faster on close. */
+  .files .folder-leaf .leaf-photo {
+    transition:
+      opacity 180ms ease-out,
+      filter calc(230ms + 470ms * var(--open)) ease-in-out calc(140ms * var(--open)),
+      scale calc(280ms + 370ms * var(--open)) ease-out;
+  }
+  .files .folder-leaf::before {
+    transition: opacity calc(210ms + 470ms * var(--open)) ease-in-out calc(150ms * var(--open));
+  }
+  .files .folder-cover {
+    transition: transform 480ms cubic-bezier(0.2, 0.82, 0.24, 1) calc(45ms - var(--open) * 45ms);
+  }
+  .files .paper {
+    transform: translateY(calc(-3% * var(--open))) scale(calc(1 + 0.04 * var(--open)));
+    transition: transform 360ms cubic-bezier(0.2, 0.82, 0.24, 1);
+  }
+  .files .folder-glass::after,
+  .files .page-paper::before {
+    transition: transform 580ms ease-out;
+  }
+}
