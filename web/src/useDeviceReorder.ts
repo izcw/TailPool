@@ -141,12 +141,16 @@ export function useDeviceReorder(devices: Device[], actions: DeviceActions) {
       if (event.pointerId !== pointerId) return
       px = event.clientX
       py = event.clientY
-      if (!moving && Math.hypot(px - x, py - y) < (touch ? 8 : 5)) return
+      // Match the row's swipe slop before a hold. Once the menu is open
+      // allow some finger jitter before taking over for sorting.
+      if (!moving && touch && !armed && Math.max(Math.abs(px - x), Math.abs(py - y)) < 7) return
+      if (!moving && Math.hypot(px - x, py - y) < (touch && armed ? 12 : 5)) return
       if (!armed && touch) {
         // A scroll or a swipe that started before the hold owns this gesture.
         end(false)
         return
       }
+      if (touch && !moving) latest.current.dismissMenu()
       arm()
       moving = true
       event.preventDefault()
@@ -166,7 +170,7 @@ export function useDeviceReorder(devices: Device[], actions: DeviceActions) {
       for (const r of rows) r.style.removeProperty('translate')
       if (hit.hasPointerCapture(pointerId)) hit.releasePointerCapture(pointerId)
       if (!moving) {
-        if (commit && touch) latest.current.menu(device, { x, y, source: picked }, true)
+        if (!commit && touch) latest.current.dismissMenu()
         return
       }
       if (commit && from !== to) {
@@ -188,7 +192,11 @@ export function useDeviceReorder(devices: Device[], actions: DeviceActions) {
       })
     }
     finish.current = end
-    if (touch) timer = window.setTimeout(arm, 390)
+    if (touch)
+      timer = window.setTimeout(() => {
+        arm()
+        latest.current.menu(device, { x, y, source: picked }, true)
+      }, 390)
     window.addEventListener('pointermove', move, capture)
     window.addEventListener(
       'pointerup',
@@ -219,7 +227,9 @@ export function useDeviceReorder(devices: Device[], actions: DeviceActions) {
       },
       capture,
     )
-    window.addEventListener('blur', () => end(false), capture)
+    // Focusing the floating menu blurs a previously focused control. Only
+    // leaving the window should cancel the held pointer.
+    window.addEventListener('blur', () => end(false), { signal: ctrl.signal })
     window.addEventListener('resize', () => end(false), capture)
   }
   function key(e: ReactKey<HTMLDivElement>) {

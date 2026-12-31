@@ -364,3 +364,30 @@
     transition: transform 580ms ease-out;
   }
 }
+
+/* Confine the reflection and its filters to the folder's own tile. */
+.files.shares .art-frame {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 20px;
+}
+.files.shares .art-frame:has(.folder-art[data-reading])::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 5%;
+  width: 13px;
+  height: 13px;
+  border: 2px solid color-mix(in srgb, var(--accent) 20%, var(--paper));
+  border-top-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--paper);
+  background: var(--paper);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .files.shares .art-frame:has(.folder-art[data-reading])::after {
+    animation: none;
+  }
+}

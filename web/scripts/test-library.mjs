@@ -22,6 +22,7 @@ export async function withLibrary(check) {
   )
   const stopped = once(fixture, 'exit')
   async function shot(p, name) {
+    if (process.env.TP_NO_SHOTS === '1') return
     await p.evaluate(() => document.fonts.ready)
     await p.waitForTimeout(280)
     await p.screenshot({

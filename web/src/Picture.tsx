@@ -214,23 +214,22 @@ export function Picture({
     return () => observer.disconnect()
   }, [rotate, setView])
   const suffix = ext(name)
-  const local = src.startsWith('/api/library/local/')
   const service = src.startsWith('/api/')
   const jpeg = /^(jpg|jpeg|jpe)$/.test(suffix)
   const needsConversion = isLivePackage(name) || /^(heic|heif|tif|tiff|hif)$/.test(suffix)
-  // On loopback the browser's native JPEG decoder can render the original
-  // directly. On the wire request a screen-size JPEG for large photos.
-  const limit = jpeg ? (local ? 64 : 2) : 16
+  // Never queue a native JPEG behind the server's resize worker. A ready
+  // viewing copy is cheap to display. Otherwise fit streams the original.
+  const limit = jpeg || suffix === 'png' ? 64 : 16
   const reduce = service && (needsConversion || size > limit * 1024 * 1024)
   const [tried, retry] = useState(false)
   const converted = tried ? !reduce : reduce
-  const fit = !converted && local && jpeg && size > 2 * 1024 * 1024 && !tried
+  const fit = !converted && service && jpeg && size > 2 * 1024 * 1024 && !tried
   const [screenCopy, scaled] = useState(false)
   const [fetchOriginal, loadOriginal] = useState(false)
   const [originalReady, displayOriginal] = useState(false)
   useLayoutEffect(() => {
-    if (zoom > 1 && screenCopy) loadOriginal(true)
-  }, [screenCopy, zoom])
+    if (zoom > 1 && (screenCopy || (converted && !needsConversion && !tried))) loadOriginal(true)
+  }, [screenCopy, zoom, converted, needsConversion, tried])
   const url = converted ? src + '&preview=1' : fit ? src + '&fit=1' : src
   const pictureURL = useViewedPhoto(url, size)
   const originalURL = useViewedPhoto(fetchOriginal ? src : undefined, size)
@@ -395,6 +394,8 @@ export function Picture({
             }
             if (!img.isConnected) return
             scaled(cached)
+            if (cached && Math.max(img.clientWidth, img.clientHeight) * window.devicePixelRatio > 2048)
+              loadOriginal(true)
             onReady()
           }}
           onError={() => {
@@ -416,7 +417,10 @@ export function Picture({
             fetchPriority="high"
             onLoad={async ({ currentTarget: img }) => {
               await img.decode().catch(() => {})
-              if (img.isConnected) displayOriginal(true)
+              if (img.isConnected) {
+                displayOriginal(true)
+                onOriginalSize?.({ width: img.naturalWidth, height: img.naturalHeight })
+              }
             }}
           />
         )}

@@ -19,12 +19,18 @@ type folderView struct {
 }
 
 func (m *manager) state(ctx context.Context) map[string]any {
+	return m.readState(ctx, false)
+}
+
+// On initial load, make the local library available independently of the
+// Tailscale CLI. The sharing toggle stays disabled until the full check.
+func (m *manager) readState(ctx context.Context, initial bool) map[string]any {
 	m.mu.Lock()
 	a := m.sharing
 	m.mu.Unlock()
 	var dev device
 	var err error
-	if a == nil {
+	if a == nil && !initial {
 		dev, err = status(ctx, m.run)
 	}
 	m.mu.Lock()
@@ -63,6 +69,8 @@ func (m *manager) state(ctx context.Context) map[string]any {
 		v["device"] = host
 		v["url"] = a.url()
 		v["qr"] = a.qr
+	} else if initial {
+		v["probing"] = true
 	} else if err != nil {
 		v["offline"] = err.Error()
 		if issue, ok := err.(*tailscaleIssue); ok {
@@ -94,6 +102,14 @@ func (m *manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "请从这台电脑重新打开 TailPool。")
 		return
 	}
+	if path == "/api/manage/security" {
+		m.security(w, r)
+		return
+	}
+	if path == "/api/manage/updates" && r.Method == "GET" {
+		checkUpdate(w, r)
+		return
+	}
 	if path == "/api/manage/wallpaper" && r.Method == "GET" {
 		m.serveWallpaper(w, r, nil)
 		return
@@ -109,7 +125,7 @@ func (m *manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			m.check(r.Context())
 		}
 		m.mediaCookie(w)
-		respond(w, 200, m.state(r.Context()))
+		respond(w, 200, m.readState(r.Context(), r.URL.Query().Get("initial") == "1" && r.URL.Query().Get("check") != "1"))
 		return
 	}
 	if r.Method != "POST" {
@@ -205,7 +221,7 @@ func (m *manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer m.picking.Store(false)
 		dir, e := m.browse()
 		if e != nil {
-			problem(w, 409, "无法打开文件夹选择器，请直接粘贴路径。")
+			problem(w, 409, "无法打开系统选择器。请返回本机，点「新建共享文件夹」从磁盘中选择。")
 			return
 		}
 		respond(w, 200, map[string]string{"path": dir})

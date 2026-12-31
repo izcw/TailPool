@@ -89,7 +89,7 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 	}
 	if !edit {
 		modified, e := strconv.ParseInt(q.Get("changed"), 10, 64)
-		if e != nil || st.ModTime().UnixMilli() != modified {
+		if e != nil || st.ModTime().UnixMilli() != modified || staleRevision(r, parent, base, st) {
 			problem(w, 409, "项目已改变，请先刷新。")
 			return
 		}
@@ -98,6 +98,11 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 		}
 		dir, e := backupFolder(parent, "removed")
 		if e == nil && r.Context().Err() == nil {
+			now, statErr := parent.Lstat(base)
+			if statErr != nil || redirect(now) || !os.SameFile(st, now) || itemRevision(st) != itemRevision(now) {
+				problem(w, 409, "项目已改变，请先刷新。")
+				return
+			}
 			e = parent.Rename(base, filepath.Join(dir, base))
 		}
 		if e != nil {
@@ -105,7 +110,12 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 			return
 		}
 		if r.Context().Err() == nil {
-			respond(w, 200, map[string]bool{"ok": true})
+			result := map[string]any{"ok": true}
+			if gone, err := parent.Lstat(filepath.Join(dir, base)); err == nil && os.SameFile(st, gone) {
+				result["key"] = filepath.Base(dir)
+				result["revision"] = pathRevision(parent, filepath.Join(dir, base), itemRevision(gone))
+			}
+			respond(w, 200, result)
 		}
 		return
 	}
@@ -113,7 +123,7 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 		problem(w, 415, "仅支持 4 MiB 以内的 UTF-8 文本。")
 		return
 	}
-	if r.Header.Get("If-Match") != tag(st) {
+	if r.Header.Get("If-Match") == "" {
 		problem(w, 409, "文件已被其他设备修改，请重新打开。")
 		return
 	}
@@ -128,8 +138,15 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 		problem(w, 409, "文件发生变化，请刷新。")
 		return
 	}
+	if r.Header.Get("If-Match") != editTag(st, old) {
+		problem(w, 409, "文件已被其他设备修改，请重新打开。")
+		return
+	}
 	if !utf8.Valid(old) || bytes.IndexByte(old, 0) >= 0 {
 		problem(w, 415, "无法安全编辑此文件的编码。")
+		return
+	}
+	if !enoughSpace(w, parent, int64(len(body)+len(old))) {
 		return
 	}
 	dir, err := backupFolder(parent, "previous")
@@ -148,7 +165,7 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 	}
 	defer parent.Remove(tmp)
 	now, e := parent.Lstat(base)
-	if e != nil || !os.SameFile(st, now) || tag(st) != tag(now) || redirect(now) {
+	if e != nil || !os.SameFile(st, now) || itemRevision(st) != itemRevision(now) || redirect(now) {
 		problem(w, 409, "文件发生变化，请刷新。")
 		return
 	}
@@ -162,6 +179,7 @@ func (s *share) modify(w http.ResponseWriter, r *http.Request, edit bool, body [
 	result := map[string]any{"ok": true, "size": len(body)}
 	if current, statErr := parent.Lstat(base); statErr == nil && current.Mode().IsRegular() {
 		result["changed"] = current.ModTime().UnixMilli()
+		result["revision"] = pathRevision(parent, base, itemRevision(current))
 	}
 	respond(w, 200, result)
 }
@@ -174,7 +192,7 @@ func (m *manager) changeFile(w http.ResponseWriter, r *http.Request, root share,
 	if edit {
 		var err error
 		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, textLimit))
-		if err != nil || !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
+		if err != nil || (r.ContentLength >= 0 && int64(len(body)) != r.ContentLength) || !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
 			problem(w, 400, "请保存 4 MiB 以内的 UTF-8 文本。")
 			return
 		}

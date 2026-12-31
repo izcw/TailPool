@@ -8,6 +8,7 @@
 // Plain WebGL2, no dependencies. It was written on three.js (WebGPURenderer on its WebGL
 // backend, the shader as a TSL node graph), and this draws the same pixels: FRAGMENT is the GLSL
 // three made of that graph, statement for statement, with its variables given names.
+import { glassContext } from '../../glass-context'
 import { HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
 import type { LensState } from './physics'
 import { glassTokens, hexToRgb, type GlassThemeName, type GlassTokens } from './tokens'
@@ -431,7 +432,7 @@ async function createRuntime(first?: GlassViewSpec) {
   const tall = Math.round((first?.height ?? 1) * pixelRatio())
   glCanvas.width = Math.max(wide, 256)
   glCanvas.height = wide > 256 ? tall : Math.max(tall, 256)
-  const context = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
+  const context = glassContext(glCanvas)
   if (!context) throw new Error('WebGL2 is not available')
   const gl = context
   /** How tall the part of it is that is drawn on, from the bottom: as tall as the tallest control so far. */

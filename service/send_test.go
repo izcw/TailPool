@@ -55,6 +55,45 @@ func demoReceiver(t *testing.T) (string, *sharedServer, http.RoundTripper) {
 	return dir, s, transport
 }
 
+func TestReceiverFull(t *testing.T) {
+	m, dir, id := testDesktop(t)
+	m.run = previewCLI
+	dest, peer, transport := demoReceiver(t)
+	_, _, err := m.roster(t.Context(), true)
+	must(t, err)
+	var got []string
+	client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/api/upload" && r.URL.Query().Get("step") != "part" {
+			return transport.RoundTrip(r)
+		}
+		defer r.Body.Close()
+		got = append(got, r.URL.Path)
+		w := httptest.NewRecorder()
+		problem(w, http.StatusInsufficientStorage, "目标磁盘空间不足")
+		return w.Result(), nil
+	})}
+	m.devices.clients = map[string]*http.Client{"nMac@100.92.16.20:8787": client}
+	for _, size := range []int64{10, partBytes + 1} {
+		path := filepath.Join(dir, "notes.txt")
+		must(t, os.Truncate(path, size))
+		st, err := os.Stat(path)
+		must(t, err)
+		in := sendRequest{"notes.txt", st.ModTime().UnixMilli(), size, "nMac", peer.shares[0].ID, "归档"}
+		data, err := json.Marshal(in)
+		must(t, err)
+		w := localRequest(m, "POST", "library/local/transfer?share="+id, string(data), true, nil)
+		if w.Code != http.StatusInsufficientStorage || !strings.Contains(w.Body.String(), "空间不足") {
+			t.Fatalf("size %d: got %d %s", size, w.Code, w.Body)
+		}
+		if _, err := os.Stat(filepath.Join(dest, "归档", "notes.txt")); !os.IsNotExist(err) {
+			t.Fatal("unexpected destination after rejection", err)
+		}
+	}
+	if strings.Join(got, ",") != "/api/upload,/api/upload-part" {
+		t.Fatal("unexpected uploads or retries", got)
+	}
+}
+
 func TestSendBetweenShares(t *testing.T) {
 	m, origin, id := testDesktop(t)
 	m.run = previewCLI

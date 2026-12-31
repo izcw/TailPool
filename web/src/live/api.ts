@@ -9,14 +9,19 @@ export type DriveShare = {
   available?: boolean
 }
 export type Status = {
+  recovery?: boolean
+  restricted?: boolean
+  editShare?: boolean
   device: Machine
   shares: DriveShare[]
   liveUpload?: boolean
+  partUpload?: boolean
   firstShareReady?: boolean
 }
 export type FolderChoice = DriveShare & { path: string; shared: boolean }
 export type WallpaperMode = '' | 'local' | 'off'
 export type State = {
+  probing?: boolean
   firstShareReady?: boolean
   wallpaper?: WallpaperMode
   alias?: string
@@ -79,8 +84,23 @@ export async function fetchWallpaper(id: string, tag: string, signal: AbortSigna
   return { blob, tag: res.headers.get('ETag') || '' }
 }
 
-export type RemoteEntry = { live?: boolean; name: string; folder: boolean; changed: number; size: number }
-export type Page = { start: number; items: RemoteEntry[]; offset: number; total: number }
+export type RemoteEntry = {
+  revision?: string
+  live?: boolean
+  name: string
+  folder: boolean
+  changed: number
+  size: number
+}
+export type Page = {
+  watch?: string
+  snapshot?: string
+  stamp?: string
+  start: number
+  items: RemoteEntry[]
+  offset: number
+  total: number
+}
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -90,8 +110,14 @@ export class ApiError extends Error {
     super(msg)
   }
 }
-export async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(
+  url: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  tag?: string,
+): Promise<T> {
   const headers = apiHeaders(url)
+  if (tag) headers.set('If-Match', tag)
   if (body !== undefined)
     headers.set('Content-Type', body instanceof Blob ? 'application/octet-stream' : 'application/json')
   const response = await fetch(url, {
@@ -149,14 +175,19 @@ export function sendFile(
     xhr.onloadend = () => signal.removeEventListener('abort', cancel)
     xhr.onerror = () => reject(new Error('offline'))
     xhr.onabort = () => reject(new Error('cancelled'))
-    xhr.onload = () =>
-      xhr.status === 201
-        ? resolve({
-            changed: xhr.response?.changed || 0,
-            identity: xhr.response?.identity,
-            size: xhr.response?.size,
-          })
-        : reject(new ApiError(xhr.status, xhr.response?.error || '上传失败', xhr.response?.code))
+    xhr.onload = () => {
+      const result = xhr.response
+      if (xhr.status !== 201)
+        return reject(new ApiError(xhr.status, result?.error || '上传失败', result?.code))
+      if (
+        result?.ok !== true ||
+        result.name !== (pair?.name ?? file.name) ||
+        !Number.isFinite(result.changed) ||
+        (!pair && result.size !== undefined && result.size !== file.size)
+      )
+        return reject(new ApiError(502, '未收到完整的上传确认，请检查目标文件夹。'))
+      resolve({ changed: result.changed, identity: result.identity, size: result.size })
+    }
     xhr.send(pair ? new Blob([file, pair.movie]) : file)
   })
 }
@@ -167,8 +198,14 @@ export async function saveText(url: string, etag: string, body: string) {
   headers.set('If-Match', etag)
   const res = await fetch(url, { method: 'POST', headers, body, redirect: 'error' })
   if (!res.ok) throw new ApiError(res.status, (await res.json()).error)
-  const result = (await res.json()) as { size?: number; changed?: number }
-  return { size: result.size ?? new Blob([body]).size, changed: result.changed ?? Date.now() }
+  const result = (await res.json()) as { ok?: boolean; size?: number; changed?: number; revision?: string }
+  if (result?.ok !== true || (result.size !== undefined && result.size !== new Blob([body]).size))
+    throw new ApiError(502, '未收到完整的保存确认，请检查文件。')
+  return {
+    revision: result.revision,
+    size: result.size ?? new Blob([body]).size,
+    changed: result.changed ?? Date.now(),
+  }
 }
 export function address(peer: Peer) {
   const octets = peer.address.split('.')

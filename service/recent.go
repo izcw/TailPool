@@ -97,8 +97,8 @@ func recentFiles(ctx context.Context, roots library, query string) recentPage {
 						continue
 					}
 					queue = append(queue, candidate{d.root, path.Join(d.path, e.Name()), d.depth + 1})
-				} else if info.Mode().IsRegular() && strings.Contains(strings.ToLower(e.Name()), query) {
-					item := recentItem{row{Name: e.Name(), Changed: info.ModTime().UnixMilli(), Size: info.Size()}, d.root.ID, d.path}
+				} else if info.Mode().IsRegular() && (query == "" || strings.Contains(strings.ToLower(e.Name()), query)) {
+					item := recentItem{row{Revision: itemRevision(info), Name: e.Name(), Changed: info.ModTime().UnixMilli(), Size: info.Size()}, d.root.ID, d.path}
 					at, _ := slices.BinarySearchFunc(result.Items, item, order)
 					if at < perPage {
 						if len(result.Items) == perPage {
@@ -120,6 +120,12 @@ func recentFiles(ctx context.Context, roots library, query string) recentPage {
 			result.Limited = true
 		}
 	}
+	for i := range result.Items {
+		item := &result.Items[i]
+		if root := roots.find(item.Share); root != nil {
+			item.Revision = pathRevision(root.dir, path.Join(item.Parent, item.Name), item.Revision)
+		}
+	}
 	return result
 }
 
@@ -127,12 +133,28 @@ func recentFiles(ctx context.Context, roots library, query string) recentPage {
 // handlers, including permissions, blocked filenames and os.Root checks.
 func (m *manager) serveFiles(w http.ResponseWriter, r *http.Request, op string, root share, roots library, remote *sharedServer) {
 	read := r.Method == "GET" || r.Method == "HEAD"
+	if r.URL.Query().Has("backup") {
+		if !read || !root.Edit || !root.Upload || (op != "list" && op != "file" && op != "motion" && op != "metadata" && op != "archive") {
+			problem(w, 403, "没有回收站预览权限。")
+			return
+		}
+		if !root.openBackup(w, r) {
+			return
+		}
+		defer root.dir.Close()
+	}
 	switch {
+	case (op == "recovery" || op == "version") && read || op == "restore" && r.Method == "POST":
+		m.recovery(w, r, root, op)
+	case op == "rename" && r.Method == "POST":
+		m.moveItem(w, r, root, root)
 	case op == "recent" && read:
 		page := recentFiles(r.Context(), roots, r.URL.Query().Get("q"))
 		if r.Context().Err() == nil {
 			respond(w, 200, page)
 		}
+	case op == "watch" && read:
+		root.watch(w, r)
 	case op == "list" && read:
 		root.list(w, r)
 	case op == "bundle" && read:
@@ -144,6 +166,12 @@ func (m *manager) serveFiles(w http.ResponseWriter, r *http.Request, op string, 
 	case op == "motion" && read:
 		root.motion(w, r)
 	case op == "file" && read:
+		m.mu.Lock()
+		disk := m.cfg.CacheThumbs
+		m.mu.Unlock()
+		if disk {
+			r = r.WithContext(context.WithValue(r.Context(), previewDir{}, previewPath(m.file)))
+		}
 		root.file(w, r)
 	case (op == "edit" || op == "trash") && r.Method == "POST":
 		m.changeFile(w, r, root, op == "edit")

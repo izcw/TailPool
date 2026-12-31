@@ -15,11 +15,22 @@ async function openFile(page: Page, isMobile: boolean, name: string) {
   const dialog = viewer(page)
   await expect(dialog).toBeVisible()
   if (!isMobile) await dialog.locator('.viewer').hover()
-  const heading = (await dialog.locator('.media-caption').boundingBox())!
-  const close = (await action(page, '关闭').boundingBox())!
-  const rect = (await dialog.boundingBox())!
-  expect(close.x).toBeGreaterThanOrEqual(heading.x + heading.width - 0.5)
-  expect(rect.x + rect.width - (close.x + close.width)).toBeLessThan(30)
+  const close = action(page, '关闭')
+  await expect(close).toBeVisible()
+  // The dialog animates from the file. Sample all three bounds in the same frame.
+  await expect(async () => {
+    const bounds = await close.evaluate((el) => {
+      const modal = el.closest('dialog')!
+      const heading = modal.querySelector('.media-caption')!.getBoundingClientRect()
+      const button = el.getBoundingClientRect()
+      return {
+        gap: button.left - heading.right,
+        inset: modal.getBoundingClientRect().right - button.right,
+      }
+    })
+    expect(bounds.gap).toBeGreaterThanOrEqual(-0.5)
+    expect(bounds.inset).toBeLessThan(30)
+  }).toPass({ timeout: 3000 })
 }
 
 async function selectText(locator: Locator, end = false) {

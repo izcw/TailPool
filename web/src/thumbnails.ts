@@ -1,3 +1,5 @@
+import { visibilityWatcher } from './visibility'
+
 // Keep HTTP/1 connections free for the file the user actually opened.
 // The server may have to decode a multi-megapixel original per thumbnail.
 const queue = new Set<() => void>()
@@ -53,44 +55,7 @@ function localPoster(image: HTMLImageElement, src: string, finish: () => void) {
   }
 }
 
-// One observer per scrollport, even for a folder with thousands of files.
-// Enqueue only near the viewport and remove skipped tiles from the queue.
-type ThumbnailObserver = {
-  observer: IntersectionObserver
-  callbacks: Map<Element, (visible: boolean) => void>
-}
-const observers = new Map<Element | null, ThumbnailObserver>()
-function watchThumbnail(image: HTMLImageElement, visible: (value: boolean) => void) {
-  if (!window.IntersectionObserver) {
-    visible(true)
-    return
-  }
-  const root = image.closest('.browse-scroll')
-  let group = observers.get(root)
-  if (!group) {
-    const callbacks = new Map<Element, (visible: boolean) => void>()
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) callbacks.get(entry.target)?.(entry.isIntersecting)
-      },
-      { root, rootMargin: '180px 0px' },
-    )
-    group = { observer, callbacks }
-    observers.set(root, group)
-  }
-  const { observer, callbacks } = group
-  callbacks.set(image, visible)
-  observer.observe(image)
-  return () => {
-    if (callbacks.get(image) !== visible) return
-    observer.unobserve(image)
-    callbacks.delete(image)
-    if (!callbacks.size) {
-      observer.disconnect()
-      observers.delete(root)
-    }
-  }
-}
+const watchThumbnail = visibilityWatcher('180px 0px')
 
 export function scheduleThumbnail(image: HTMLImageElement, src: string, localMovie = false) {
   let release: (() => void) | undefined
@@ -117,15 +82,19 @@ export function scheduleThumbnail(image: HTMLImageElement, src: string, localMov
     if (started) running--
     queueMicrotask(drain)
   }
-  stop = watchThumbnail(image, (visible) => {
-    if (done || started) return
-    if (!visible) {
-      queue.delete(start)
-      return
-    }
-    queue.add(start)
-    drain()
-  })
+  stop = watchThumbnail(
+    image,
+    (visible) => {
+      if (done || started) return
+      if (!visible) {
+        queue.delete(start)
+        return
+      }
+      queue.add(start)
+      drain()
+    },
+    image.closest('.browse-scroll'),
+  )
   return () => {
     stop?.()
     const cancel = !done && started

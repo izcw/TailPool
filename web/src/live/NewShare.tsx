@@ -1,17 +1,9 @@
-import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import {
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  FolderOpen,
-  FolderPlus,
-  HardDrive,
-  TextCursorInput,
-} from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { ChevronLeft, ChevronRight, FolderPlus, HardDrive } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
 import { RefreshButton } from '@/GlassUI'
-import { IconButton, Modal, useT } from '../controls'
+import { IconButton, Modal, useNarrow, useT } from '../controls'
 import { FolderArt } from '../Art'
 import { validName } from '../model'
 import { request, message, type DriveShare } from './api'
@@ -19,91 +11,56 @@ import { request, message, type DriveShare } from './api'
 type Location = { id: string; name: string }
 export type Position = { storage: Location; path: string; local?: string }
 export type Contents = { locations?: Location[]; folders?: string[]; version?: string; canShare?: boolean }
-const browse = async () => (await request<{ path: string }>('/api/manage/browse', {})).path
+type Selection = { native?: Promise<string | undefined> }
 
-function LocalPath({ select, label }: { select: (path: string) => void; label: string }) {
-  const t = useT()
-  const [manual, type] = useState(false)
-  const [path, setPath] = useState('')
-  const [busy, work] = useState(false)
-  const [error, fail] = useState('')
-  async function pick() {
-    work(true)
-    fail('')
-    try {
-      const path = await browse()
-      if (path) select(path)
-    } catch (e) {
-      type(true)
-      fail(message(e))
-    } finally {
-      work(false)
-    }
+// Start the native call in the click handler, before React lays out dialogs or
+// draws glass. Only the local control page can ask the OS for a directory.
+export function useSharePicker(local: boolean) {
+  const narrow = useNarrow()
+  const [picker, setPicker] = useState<Selection>()
+  function start() {
+    if (picker) return
+    const native = local && (!narrow || matchMedia('(pointer: fine)').matches)
+    setPicker({
+      native: native
+        ? request<{ path: string }>('/api/manage/browse', {}).then(
+            ({ path }) => path,
+            () => undefined,
+          )
+        : undefined,
+    })
   }
-  return (
-    <>
-      <div className="pref-card local-path">
-        <button type="button" className="pref-line text-btn" disabled={busy} onClick={pick}>
-          <FolderOpen size={19} />
-          {label}
-        </button>
-        <button
-          type="button"
-          className="pref-line text-btn"
-          disabled={busy}
-          onClick={() => type(!manual)}
-          aria-expanded={manual}
-        >
-          <TextCursorInput size={19} />
-          {t('输入路径', 'Enter path')}
-        </button>
-        {manual && (
-          <form
-            className="pref-line paste-path"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (path.trim()) select(path.trim().replace(/^"(.*)"$/, '$1'))
-            }}
-          >
-            <input
-              autoFocus
-              aria-label={t('存储路径', 'Storage path')}
-              placeholder={t('本机完整路径', 'Local folder path')}
-              value={path}
-              onChange={(event) => setPath(event.target.value)}
-            />
-            <IconButton
-              icon={ArrowRight}
-              size={17}
-              label={t('使用此路径', 'Use this path')}
-              type="submit"
-              disabled={busy || !path.trim()}
-            />
-          </form>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="live-error">
-          {error}
-        </p>
-      )}
-    </>
-  )
+  return { picker, start, close: () => setPicker(undefined) }
 }
 
 export function NewShare({
   base,
-  local,
+  native,
   host,
   close,
   done,
 }: {
   base: string
-  local: boolean
+  native?: Selection['native']
   host: string
   close: () => void
   done: (share: DriveShare) => void
 }) {
+  const t = useT()
+  const [selected, setSelected] = useState<string>()
+  const cancel = useEffectEvent(close)
+  useEffect(() => {
+    if (!native) return
+    let live = true
+    void native.then((path) => {
+      if (!live) return
+      if (path === '') cancel()
+      else setSelected(path ?? '') // Unavailable: fall back to the permitted drives.
+    })
+    return () => {
+      live = false
+    }
+  }, [native])
   const endpoint = base + 'share-folder'
   const read = useCallback(
     (at: Position | undefined, signal: AbortSignal) => {
@@ -112,10 +69,16 @@ export function NewShare({
     },
     [endpoint],
   )
+  if (native && selected === undefined) return null
   return (
     <FolderPicker
       host={host}
-      local={local}
+      initial={selected ? { local: selected, storage: { id: '', name: selected }, path: '' } : undefined}
+      fallback={
+        native && !selected
+          ? t('系统选择器不可用，请从磁盘选择。', 'System picker unavailable. Choose a drive instead.')
+          : undefined
+      }
       close={close}
       read={read}
       commit={async (at, data, value, signal) => {
@@ -132,14 +95,16 @@ export function NewShare({
 // service adapter above can issue a filesystem request.
 export function FolderPicker({
   host,
-  local,
+  initial,
+  fallback,
   close,
   read,
   commit,
   children,
 }: {
   host: string
-  local?: boolean
+  initial?: Position
+  fallback?: string
   close: () => void
   children?: ReactNode
   read: (at: Position | undefined, signal: AbortSignal) => Promise<Contents>
@@ -151,7 +116,7 @@ export function FolderPicker({
   ) => Promise<void | string>
 }) {
   const t = useT()
-  const [at, go] = useState<Position>()
+  const [at, go] = useState<Position | undefined>(initial)
   const [data, show] = useState<Contents>()
   const [tick, update] = useState(0)
   const [name, type] = useState<string>()
@@ -168,6 +133,7 @@ export function FolderPicker({
       fail('')
       type(undefined)
     } else if (at?.path) visit({ ...at, path: at.path.split('/').slice(0, -1).join('/') })
+    else if (at?.local) close()
     else visit()
   }
   useEffect(() => {
@@ -234,7 +200,7 @@ export function FolderPicker({
   return (
     <Modal
       title={t('新建共享文件夹', 'New shared folder')}
-      className="sharing-sheet new-share"
+      className={'sharing-sheet new-share' + (at?.local ? ' native-confirm' : '')}
       close={() => !busy && close()}
       childrenTop={
         !at?.local &&
@@ -253,7 +219,7 @@ export function FolderPicker({
     >
       <div className="sheet-body sharing-content">
         <div className="storage-title">
-          {at && (
+          {at && (!at.local || creating) && (
             <IconButton icon={ChevronLeft} label={t('返回上一级', 'Back')} onClick={back} disabled={busy} />
           )}
           <span className="two-lines">
@@ -263,13 +229,8 @@ export function FolderPicker({
             </strong>
           </span>
         </div>
-        {!at && local && (
-          <LocalPath
-            label={t('在本机选择文件夹', 'Choose a local folder')}
-            select={(path) => visit({ local: path, storage: { id: '', name: path }, path: '' })}
-          />
-        )}
-        {!at && data?.locations && !data.locations.length && !local && (
+        {!at && fallback && <p className="location-note">{fallback}</p>}
+        {!at && data?.locations && !data.locations.length && (
           <div className="storage-empty">
             <HardDrive size={36} strokeWidth={1.4} />
             <strong>{t('暂无可用磁盘', 'No drives available')}</strong>
@@ -310,7 +271,7 @@ export function FolderPicker({
         )}
         {at && data && !creating && (
           <>
-            <div className="pref-card">
+            <div className="pref-card storage-folders">
               <button
                 className="pref-line text-btn"
                 onClick={() => {

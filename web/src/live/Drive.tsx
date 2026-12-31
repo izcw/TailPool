@@ -18,7 +18,7 @@ import { DeviceVisit } from './DeviceVisit'
 import { useBrowseMemory } from '../useBrowseMemory'
 import { blank } from '../currentClipboard'
 import { Clipboard } from '../Clipboard'
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
   Activity,
@@ -39,6 +39,8 @@ import {
   ClipboardList,
   FolderOpen,
   FolderPlus,
+  ArchiveRestore,
+  TextCursorInput,
   FilePlus2,
   HardDrive,
   PanelLeftClose,
@@ -75,10 +77,14 @@ import { sorted, validName, isText } from '../model'
 import type { FileItem, Library, Layout, Sort } from '../model'
 import { readPreferences } from '../storage'
 import { ApiError, request, params, message, address } from './api'
-import { uploadFiles, UploadSummary, type Progress, type UploadReport } from './UploadBatch'
-import type { Status, DriveShare, Page, RecentPage, Peer } from './api'
+import { uploadTree, dropped, type Batch } from './DirectoryUpload'
+import { FolderUp, Pause, Play, ListOrdered } from 'lucide-react'
+import { UploadSummary, type Progress, type UploadReport } from './UploadBatch'
+import type { Status, DriveShare, Page, RecentPage, Peer, RemoteEntry } from './api'
 import type { Desk } from './Panel'
-import { NewShare } from './NewShare'
+import { Recovery } from './Recovery'
+import { NewShare, useSharePicker } from './NewShare'
+import { useUpdates } from './Security'
 import { Appearance } from './Appearance'
 import { useNetwork } from './Network'
 import { useTransferChecks, storedTransfers, logKey } from './Transfers'
@@ -115,6 +121,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   const t = useT(),
     narrow = useNarrow()
   const owner = !peer ? desk : undefined
+  const update = useUpdates(!!desk)
   const deviceKey = peer?.id || 'host'
   const [route, setRoute] = useState(() => routeName())
   const [forward, next] = useState<string>()
@@ -154,7 +161,19 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   const [name, type] = useState('')
   const [making, make] = useState(false)
   const [formError, formFail] = useState('')
-  const [newShare, showNewShare] = useState(false)
+  const { picker: newShare, start: addShare, close: cancelShare } = useSharePicker(!!owner)
+  const queue = useRef<Batch[]>([])
+  const [waiting, updateQueue] = useState<Batch[]>([])
+  const [retryBatch, retry] = useState<Batch>()
+  const [tasks, manage] = useState(false)
+  const pauseUpload = useRef<() => void>(() => {})
+  const wake = useRef<(() => void) | undefined>(undefined)
+  const [paused, markPaused] = useState(false)
+  function resume() {
+    wake.current?.()
+    wake.current = undefined
+    markPaused(false)
+  }
   const [progress, advance] = useState<Progress>()
   const [uploadReport, reportUpload] = useState<UploadReport>()
   const [browserSave, showBrowserSave] = useState<Transfer>()
@@ -164,9 +183,11 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   const marker = useLocationMarker()
   const [snack, notify] = useState('')
   const [dragging, drag] = useState(false)
-  const [section, id, ...encoded] = route.split('/')
-  const parts = encoded.map(fromPath),
-    path = parts.join('/')
+  const { section, id, parts } = useMemo(() => {
+    const [section, id, ...encoded] = route.split('/')
+    return { section, id, parts: encoded.map(fromPath) }
+  }, [route])
+  const path = parts.join('/')
   const share = section === 'files' ? status.shares.find((s) => s.id === id) : undefined
   const devices = section === 'devices'
   const saved = section === 'favorites'
@@ -176,18 +197,52 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   const clipboard = section === 'clipboard'
   const config = section === 'settings'
   const visiting = section === 'device'
-  const root = !visiting && !devices && !share && !saved && !recent && !transfers && !clipboard && !config
+  const hasTrash = status.recovery && !status.restricted && status.shares.some((s) => s.edit && s.upload)
+  const trash = section === 'trash' && hasTrash
+  const root =
+    !trash && !visiting && !devices && !share && !saved && !recent && !transfers && !clipboard && !config
   const files = !!share || root || saved || recent
   const input = useRef<HTMLInputElement>(null)
   const target = useRef<{ id: string; path: string } | undefined>(undefined)
   const scroll = useRef<HTMLDivElement>(null)
   const memory = useBrowseMemory(scroll, route, query, share ? !!page : !recent || !!latest)
   const listing = useRef('')
+  const access = JSON.stringify([
+    base,
+    status.restricted,
+    status.shares.map((s) => [s.id, s.edit, s.upload, s.available]),
+  ])
+  const recentPages = useMemo(() => new Map<string, { at: number; page: Page }>(), [access, generation])
+  const peeks = useMemo(() => new Map<string, { at: number; items: RemoteEntry[] }>(), [access, generation])
   const nextPage = useRef<HTMLButtonElement>(null)
   const moreRequest = useRef<AbortController | undefined>(undefined)
   const transfer = useRef<AbortController | undefined>(undefined)
   const to = useRef(0)
-  const view = prefs.view ?? (!narrow && root ? 'grid' : 'list')
+  const folderViewKey = share ? 'tailpool.folder.' + base + '/' + route : ''
+  const [displayEpoch, redraw] = useState(0)
+  const localView = useMemo(() => {
+    if (!folderViewKey) return
+    try {
+      const stored = JSON.parse(localStorage.getItem(folderViewKey) || '{}')
+      return {
+        view: stored.view === 'grid' || stored.view === 'list' ? (stored.view as Layout) : undefined,
+        sort: ['name', 'size', 'date', 'default'].includes(stored.sort) ? (stored.sort as Sort) : undefined,
+      }
+    } catch {
+      return
+    }
+  }, [folderViewKey, displayEpoch])
+  function rememberView(change: { sort?: Sort; view?: Layout }) {
+    if (!folderViewKey) return
+    try {
+      localStorage.setItem(folderViewKey, JSON.stringify({ ...localView, ...change }))
+      redraw((n) => n + 1)
+    } catch {
+      /*Global preferences still work.*/
+    }
+  }
+  const order = localView?.sort ?? prefs.sort
+  const view = localView?.view ?? prefs.view ?? (!narrow && root ? 'grid' : 'list')
   const active = files && !saved && !recent ? 'files' : section
   useGlassTheme(prefs.theme)
   const tabs = [
@@ -197,10 +252,12 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     { id: 'transfers', icon: ArrowUpDown, name: t('传输记录', 'Transfers') },
     { id: 'settings', icon: Settings, name: t('设置', 'Settings') },
   ]
+  const trashLink = { id: 'trash', icon: ArchiveRestore, name: t('回收站', 'Trash') }
   const links = [
     { id: 'devices', icon: House, name: t('首页', 'Home') },
     { id: 'recent', icon: Clock3, name: t('最近使用', 'Recents') },
     ...tabs.slice(1, -1),
+    ...(hasTrash ? [trashLink] : []),
   ]
   const q = query.trim()
   const matches = (v: string) => v.toLowerCase().includes(q.toLowerCase())
@@ -226,7 +283,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     fail('')
     setPage(undefined)
     setCreate(undefined)
-    showNewShare(false)
+    cancelShare()
     scroll.current?.scrollTo(0, 0)
   }
   function go(nextRoute: string, back = false, resume = false) {
@@ -418,23 +475,25 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     toast,
   })
   const visitingPeer = visiting ? network.devices.find((d) => d.id === id && d.id !== 'host') : undefined
-  const title = visiting
-    ? visitingPeer?.name || t('设备', 'Device')
-    : devices
-      ? t('我的设备', 'Devices')
-      : saved
-        ? t('我的收藏', 'Favorites')
-        : recent
-          ? t('最近使用', 'Recents')
-          : transfers
-            ? t('传输记录', 'Transfers')
-            : clipboard
-              ? t('快速剪贴板', 'Quick clipboard')
-              : config
-                ? t('设置', 'Settings')
-                : share
-                  ? parts.at(-1) || share.name
-                  : network.displayName
+  const title = trash
+    ? trashLink.name
+    : visiting
+      ? visitingPeer?.name || t('设备', 'Device')
+      : devices
+        ? t('我的设备', 'Devices')
+        : saved
+          ? t('我的收藏', 'Favorites')
+          : recent
+            ? t('最近使用', 'Recents')
+            : transfers
+              ? t('传输记录', 'Transfers')
+              : clipboard
+                ? t('快速剪贴板', 'Quick clipboard')
+                : config
+                  ? t('设置', 'Settings')
+                  : share
+                    ? parts.at(-1) || share.name
+                    : network.displayName
   const url = owner ? owner.state.url || '' : peer ? address(peer) : location.origin + '/'
   const canCut = (items: LiveItem[]) => canRelocate(status.shares, items)
   const moveTarget = share ? { root: share.id, parts, name: parts.at(-1) || share.name } : undefined
@@ -443,12 +502,13 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     toast,
     share?.upload && share.available !== false
       ? async (items, signal) => {
-          const destination = base + 'copy?' + params(share.id, path)
           let pasted = 0
           try {
             for (const source of items) {
               await request(
-                destination,
+                base +
+                  'copy?' +
+                  params(share.id, path, source.revision ? { revision: source.revision } : undefined),
                 {
                   source: source.root,
                   path: source.parts.join('/'),
@@ -495,6 +555,62 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     },
     toast,
   })
+  const lastListing = useRef('')
+  const watchBaseline = useRef('')
+  const blockedWatch = useEffectEvent(
+    () =>
+      document.hidden ||
+      !!selection ||
+      loading ||
+      !!progress ||
+      !!popup ||
+      !!dragging ||
+      itemTools.viewing ||
+      !!document.querySelector('dialog[open]'),
+  )
+  useEffect(() => {
+    if (!share || !status.recovery || share.available === false) return
+    lastListing.current = ''
+    watchBaseline.current = ''
+    let pending = false
+    const controller = new AbortController()
+    const check = async () => {
+      if (pending || blockedWatch()) return
+      pending = true
+      try {
+        const state = await request<{ stamp: string; parent: string }>(
+          base + 'watch?' + params(share.id, path),
+          undefined,
+          controller.signal,
+        )
+        if (!controller.signal.aborted && !blockedWatch()) {
+          const stamp = watchBaseline.current
+          if (
+            (stamp && stamp !== state.stamp) ||
+            (!stamp && lastListing.current && lastListing.current !== state.parent)
+          )
+            reload((n) => n + 1)
+          watchBaseline.current = state.stamp
+        }
+      } catch {
+        /* Keep the last listing during a short disconnect. */
+      } finally {
+        pending = false
+      }
+    }
+    // Older peers and filtered listings may not supply an initial stamp.
+    const initial = window.setTimeout(() => {
+      if (!watchBaseline.current) void check()
+    }, 1500)
+    const timer = setInterval(check, 6000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      clearTimeout(initial)
+      controller.abort()
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [share?.id, share?.available, base, path, status.recovery])
   const onHashChange = useEffectEvent(() => {
     const nextRoute = routeName()
     if (nextRoute !== route) {
@@ -515,6 +631,8 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
       window.removeEventListener('pagehide', clearPhotos)
       clearPhotos()
       moreRequest.current?.abort()
+      queue.current = []
+      wake.current?.()
       transfer.current?.abort()
       transfer.current = undefined
       window.clearTimeout(to.current)
@@ -543,6 +661,11 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     const canUpload = (root: string) =>
       status.shares.some((s) => s.id === root && s.upload && s.available !== false)
     setCreate((current) => (current && canUpload(current.root) ? current : undefined))
+    if (route === 'trash' && !hasTrash) {
+      window.history.replaceState(null, '', location.pathname + '#/devices')
+      setRoute('devices')
+      return
+    }
     if (route === 'files') folders.delete(deviceKey)
     if (
       section === 'files' &&
@@ -557,12 +680,15 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
       toast(t('此文件夹已解除共享', 'This folder is no longer shared'))
     }
   }, [status, route])
-  useEffect(() => {
+  useLayoutEffect(() => {
     moreRequest.current?.abort()
-    const scope = JSON.stringify([base, route, q, prefs.sort, share?.available])
+    const scope = JSON.stringify([base, route, q, order, share?.available, share?.edit, share?.upload])
     const refreshing = !!page && listing.current === scope
     listing.current = scope
-    if (!refreshing) setPage(undefined)
+    if (!refreshing) {
+      setPage(undefined)
+      watchBaseline.current = ''
+    }
     fail('')
     const queryParams = new URLSearchParams(location.hash.split('?')[1])
     const locate = !q ? queryParams.get('locate') || '' : ''
@@ -578,57 +704,90 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
       return
     }
     const anchor = locate || file || memory.locate(refreshing) || ''
+    // Only retain a bounded first page in this tab. Explicit open/locate
+    // links and searches always resolve against the device.
+    const reusable = !q && !locate && !file && share.available !== false && !!status.recovery
+    const hit = reusable && !refreshing ? recentPages.get(scope) : undefined
+    const cached =
+      hit && Date.now() - hit.at < 20000 && (!anchor || hit.page.items.some((r) => r.name === anchor))
+        ? hit.page
+        : undefined
+    if (cached) setPage(cached)
     const abort = new AbortController()
-    const timer = setTimeout(
-      async () => {
-        try {
-          const data = await request<Page>(
-            base + 'list?' + params(share.id, path, { q, sort: prefs.sort, locate: anchor }),
-            undefined,
-            abort.signal,
-          )
-          if (!abort.signal.aborted) {
-            if (refreshing && !locate && !file) memory.retain()
-            folders.set(deviceKey, folderUrl(share.id, parts))
-            setPage(data)
-            if (locate || file) {
-              done()
-              const match = data.items.find((row) => row.name === (locate || file))
-              if (!match) toast(t('未找到原项目，已打开所在文件夹', 'Item not found. Opened its folder.'))
-              else if (locate) marker.locate(liveItem(base, share, match, parts).id)
-              else if (!match.folder) itemTools.open(liveItem(base, share, match, parts))
-            }
-          }
-        } catch (e) {
-          if (abort.signal.aborted) return
+    const fetchPage = async () => {
+      try {
+        const data = await request<Page>(
+          base + 'list?' + params(share.id, path, { q, sort: order, locate: anchor, watch: '1' }),
+          undefined,
+          abort.signal,
+        )
+        if (!abort.signal.aborted) {
+          if (refreshing && !locate && !file) memory.retain()
+          folders.set(deviceKey, folderUrl(share.id, parts))
+          lastListing.current = data.stamp || ''
+          if (data.watch) watchBaseline.current = data.watch
           if (
-            folders.get(deviceKey) === route &&
-            e instanceof ApiError &&
-            [400, 403, 404, 410].includes(e.status)
-          ) {
-            folders.delete(deviceKey)
-            clear()
-            window.history.replaceState(null, '', location.pathname + '#/files')
-            setRoute('files')
-            toast(
-              t(
-                '上次的目录已不可用，已返回共享文件夹',
-                'Previous folder unavailable. Returned to shared folders.',
-              ),
-            )
-          } else fail(message(e))
-        } finally {
-          if (!abort.signal.aborted) load(false)
+            cached &&
+            data.items.length === cached.items.length &&
+            data.items.every((r, j) => {
+              const before = cached.items[j]
+              return (
+                r.name === before.name &&
+                r.revision === before.revision &&
+                r.size === before.size &&
+                r.changed === before.changed &&
+                r.live === before.live &&
+                r.folder === before.folder
+              )
+            })
+          )
+            data.items = cached.items
+          if (reusable && !data.start) {
+            recentPages.delete(scope)
+            if (recentPages.size >= 12) recentPages.delete(recentPages.keys().next().value!)
+            recentPages.set(scope, { at: Date.now(), page: data })
+          }
+          setPage(data)
+          if (locate || file) {
+            done()
+            const match = data.items.find((row) => row.name === (locate || file))
+            if (!match) toast(t('未找到原项目，已打开所在文件夹', 'Item not found. Opened its folder.'))
+            else if (locate) marker.locate(liveItem(base, share, match, parts).id)
+            else if (!match.folder) itemTools.open(liveItem(base, share, match, parts))
+          }
         }
-      },
-      q ? 180 : 0,
-    )
+      } catch (e) {
+        if (abort.signal.aborted) return
+        recentPages.delete(scope)
+        if (cached) setPage(undefined)
+        if (
+          folders.get(deviceKey) === route &&
+          e instanceof ApiError &&
+          [400, 403, 404, 410].includes(e.status)
+        ) {
+          folders.delete(deviceKey)
+          clear()
+          window.history.replaceState(null, '', location.pathname + '#/files')
+          setRoute('files')
+          toast(
+            t(
+              '上次的目录已不可用，已返回共享文件夹',
+              'Previous folder unavailable. Returned to shared folders.',
+            ),
+          )
+        } else fail(message(e))
+      } finally {
+        if (!abort.signal.aborted) load(false)
+      }
+    }
     load(true)
+    const timer = q ? window.setTimeout(fetchPage, 180) : undefined
+    if (!q) void fetchPage()
     return () => {
       clearTimeout(timer)
       abort.abort()
     }
-  }, [share?.id, share?.available, share?.changed, route, q, generation, prefs.sort, base])
+  }, [share?.id, share?.available, share?.changed, route, q, generation, order, base, recentPages])
   const showRecent = recent || (root && q.length > 0 && status.shares.length > 0)
   useEffect(() => {
     setLatest(undefined)
@@ -667,7 +826,8 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
           'list?' +
           params(share.id, path, {
             q,
-            sort: prefs.sort,
+            sort: order,
+            snapshot: page.snapshot || '',
             offset: String(previous ? Math.max(0, page.start - 200) : page.offset),
           }),
         undefined,
@@ -680,7 +840,13 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
       setPage((old) =>
         old === page
           ? previous
-            ? { ...old, total: data.total, start: data.start, items: [...fresh, ...old.items] }
+            ? {
+                ...old,
+                snapshot: data.snapshot,
+                total: data.total,
+                start: data.start,
+                items: [...fresh, ...old.items],
+              }
             : { ...data, start: old.start, items: [...old.items, ...fresh] }
           : old,
       )
@@ -710,27 +876,63 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     observer.observe(button)
     return () => observer.disconnect()
   }, [page, share?.id])
-  const newest: LiveItem[] = (showRecent ? latest?.items || [] : []).flatMap((row) => {
-    const s = status.shares.find((s) => s.id === row.share)
-    return s ? [itemTools.decorate(liveItem(base, s, row, row.parent ? row.parent.split('/') : []))] : []
-  })
-  const entries = share
-    ? (page?.items || []).map((row) => liveItem(base, share, row, parts))
-    : recent
-      ? newest
-      : (saved ? itemTools.favorites : status.shares.map((s) => liveItem(base, s))).filter((i) =>
-          matches(i.name),
-        )
-  const nodes = (share ? entries : (sorted(entries, prefs.sort) as LiveItem[])).map(itemTools.decorate)
-  const lib: Library = {
-    devices: network.devices,
-    items: recent ? nodes : [...nodes, ...newest],
-    recent: [],
-    history: [],
-  }
-  const visibleItems = lib.items as LiveItem[]
-  const ids = new Set(selection)
-  const current = selection ? visibleItems.filter((i) => ids.has(i.id)) : []
+  // Selection, menus and transfer progress change independently of a listing.
+  // Keep the same file objects (and URLs) until the underlying data changes.
+  const { decorate, favorites } = itemTools
+  const newest = useMemo(() => {
+    if (!showRecent || !latest) return []
+    const shares = new Map(status.shares.map((s) => [s.id, s]))
+    return latest.items.flatMap((row) => {
+      const s = shares.get(row.share)
+      return s ? [decorate(liveItem(base, s, row, row.parent ? row.parent.split('/') : []))] : []
+    })
+  }, [showRecent, latest, status.shares, base, decorate])
+  // Paging keeps existing entry objects. Reuse their URLs and artwork when
+  // the next page arrives, but never carry data across a refresh or share.
+  const toItem = useMemo(() => {
+    if (!share) return
+    const cache = new WeakMap<RemoteEntry, LiveItem>()
+    return (row: RemoteEntry) => {
+      let item = cache.get(row)
+      if (!item) {
+        item = liveItem(base, share, row, parts)
+        cache.set(row, item)
+      }
+      return item
+    }
+  }, [base, share, parts])
+  const pageItems = useMemo(
+    () => (toItem ? (page?.items || []).map(toItem) : undefined),
+    [toItem, page?.items],
+  )
+  const entries = useMemo(() => {
+    if (trash) return []
+    if (pageItems) return pageItems
+    if (recent) return newest
+    const query = q.toLowerCase()
+    return (saved ? favorites : status.shares.map((s) => liveItem(base, s))).filter((i) =>
+      i.name.toLowerCase().includes(query),
+    )
+  }, [pageItems, recent, newest, saved, favorites, status.shares, base, q, trash])
+  const nodes = useMemo(
+    () => (share ? entries : (sorted(entries, order) as LiveItem[])).map(decorate),
+    [share, entries, order, decorate],
+  )
+  const visibleItems = useMemo(
+    () => (recent || !newest.length ? nodes : [...nodes, ...newest]),
+    [recent, nodes, newest],
+  )
+  const editingName = itemTools.actions.renaming
+  useEffect(() => {
+    if (editingName && !loading && !visibleItems.some((item) => item.id === editingName.id))
+      editingName.cancel()
+  }, [editingName, loading, visibleItems])
+  const lib: Library = { devices: network.devices, items: visibleItems, recent: [], history: [] }
+  const current = useMemo(() => {
+    if (!selection) return []
+    const ids = new Set(selection)
+    return visibleItems.filter((i) => ids.has(i.id))
+  }, [visibleItems, selection])
   const selecting = files && (narrow ? selection !== null : current.length > 0)
   const scope = files ? route + '?' + q : undefined
   useEffect(() => select(null), [scope])
@@ -752,6 +954,10 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     selected: selection,
     select,
     open: itemTools.open,
+    rename: (items) => {
+      if (status.recovery && itemTools.mayRemove(items) && items.every((i) => !!i.revision))
+        itemTools.rename(items)
+    },
     canMove: (items, target) =>
       !!share &&
       target.root === share.id &&
@@ -770,22 +976,28 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     async (id: string, signal: AbortSignal) => {
       const [root, ...parts] = id.split('/')
       const path = parts.join('/')
-      const query = params(root, path, { sort: prefs.sort, peek: '1' })
-      const { items } = await request<Pick<Page, 'items'>>(base + 'list?' + query, undefined, signal)
-      return items
-        .filter((entry) => !entry.folder)
-        .slice(0, 3)
-        .map((entry) => {
-          const local = path ? path + '/' + entry.name : entry.name
-          return {
-            ...entry,
-            id: root + '/' + local,
-            parent: id,
-            remote: base + 'file?' + params(root, local, { v: String(entry.changed) }),
-          }
-        })
+      const query = params(root, path, { sort: order, peek: '1' })
+      const hit = peeks.get(query)
+      let items: RemoteEntry[]
+      if (hit && Date.now() - hit.at < 15000) items = hit.items
+      else {
+        items = (await request<Pick<Page, 'items'>>(base + 'list?' + query, undefined, signal)).items
+          .filter((e) => !e.folder)
+          .slice(0, 3)
+        if (peeks.size >= 80) peeks.delete(peeks.keys().next().value!)
+        peeks.set(query, { at: Date.now(), items })
+      }
+      return items.map((entry) => {
+        const local = path ? path + '/' + entry.name : entry.name
+        return {
+          ...entry,
+          id: root + '/' + local,
+          parent: id,
+          remote: base + 'file?' + params(root, local, { v: String(entry.changed) }),
+        }
+      })
     },
-    [base, prefs.sort, generation],
+    [base, order, peeks],
   )
   const fileProps = {
     lib,
@@ -817,6 +1029,10 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
         download={downloadSelection}
         copy={filesClipboard.shortcuts.copy}
         cut={canCut(current) ? filesClipboard.cut : undefined}
+        allowTransfer={
+          !status.restricted &&
+          current.every((i) => !i.folder || !!(status.recovery && i.parts.length && i.revision))
+        }
         transfer={pickReceiver}
         remove={itemTools.mayRemove(current) ? itemTools.askRemove : undefined}
       />
@@ -862,6 +1078,13 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
               }}
             />
           )}
+          {share?.edit && status.recovery && current.every((i) => !!i.revision) && (
+            <IconButton
+              icon={TextCursorInput}
+              label={t('重命名', 'Rename')}
+              onClick={() => itemTools.rename(current)}
+            />
+          )}
           {canCut(current) && (
             <IconButton
               icon={Scissors}
@@ -871,14 +1094,16 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
               }}
             />
           )}
-          {filesOnly && (
-            <IconButton
-              icon={Send}
-              size={18}
-              label={t('传输', 'Transfer')}
-              onClick={() => pickReceiver(current)}
-            />
-          )}
+          {!status.restricted &&
+            current.length > 0 &&
+            current.every((i) => !i.folder || (status.recovery && i.parts.length && i.revision)) && (
+              <IconButton
+                icon={Send}
+                size={18}
+                label={t('传输', 'Transfer')}
+                onClick={() => pickReceiver(current)}
+              />
+            )}
           <IconButton
             icon={Trash2}
             size={18}
@@ -998,33 +1223,89 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     link.remove()
     log(filename, false, i.root, i.parts, i.size, i.changed, undefined, undefined, i.folder)
   }
-  async function upload(list: File[], dest = target.current) {
-    if (!dest || !list.length) return
-    if (transfer.current) return toast(t('正在传输，请稍后再试', 'A transfer is in progress'))
+  useEffect(() => {
+    if (!progress) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [!!progress])
+  function upload(files: File[], dest = target.current, dirs?: string[]) {
+    if (!dest || (!files.length && !dirs?.length)) return
+    if (progress?.download) return toast(t('请等待下载完成', 'Wait for the download'))
+    const batch = { files, dest, dirs }
+    if (transfer.current) {
+      queue.current.push(batch)
+      updateQueue([...queue.current])
+      return
+    }
+    void runUpload(batch)
+  }
+  async function runUpload(batch: Batch) {
+    const { files: list, dest } = batch
+
+    let gate: Promise<void> | undefined
+    const wait = async () => {
+      if (wake.current) await gate
+      ctrl.signal.throwIfAborted()
+    }
+    pauseUpload.current = () => {
+      gate = new Promise<void>((resolve) => (wake.current = resolve))
+      markPaused(true)
+    }
+    advance({ name: list[0]?.name || batch.dirs?.[0] || '' })
     const ctrl = new AbortController()
     transfer.current = ctrl
     try {
-      const report = await uploadFiles(
-        base,
-        dest,
-        list,
-        !!status.liveUpload,
-        ctrl.signal,
-        advance,
-        (file, result) => {
-          log(
-            file.name,
-            true,
-            dest.id,
-            [...(dest.path ? dest.path.split('/') : []), file.name],
-            file.size,
-            result.changed,
-            undefined,
-            result.identity,
-          )
-        },
+      const report = await uploadTree(
+        batch,
+        [
+          base,
+          { ...dest, partUpload: status.partUpload },
+          list,
+          !!status.liveUpload,
+          ctrl.signal,
+          advance,
+          (file, result) => {
+            log(
+              file.name,
+              true,
+              dest.id,
+              [...(dest.path ? dest.path.split('/') : []), ...file.name.split('/')],
+              file.size,
+              result.changed,
+              undefined,
+              result.identity,
+            )
+          },
+          wait,
+        ],
+        wait,
       )
       if (transfer.current !== ctrl || !report.total) return
+      if (
+        report.remainingFiles?.length &&
+        !batch.dirs &&
+        !list.some((f) => f.webkitRelativePath) &&
+        !report.cancelled
+      )
+        retry({ ...batch, files: report.remainingFiles })
+      if (
+        !report.cancelled &&
+        !report.failures.length &&
+        document.hidden &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          if (localStorage.getItem('tailpool.notify') === 'on')
+            new Notification('TailPool', { body: t('上传已完成', 'Upload complete') })
+        } catch {
+          /*Mobile browsers may require a service worker.*/
+        }
+      }
       if (report.total > 1 && (report.failures.length || report.cancelled)) reportUpload(report)
       else if (report.cancelled) toast(t('上传已取消', 'Upload cancelled'))
       else if (report.failures.length) toast(report.failures[0].reason)
@@ -1041,7 +1322,14 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     } finally {
       if (transfer.current === ctrl) {
         transfer.current = undefined
-        advance(undefined)
+        resume()
+        const next = queue.current.shift()
+        updateQueue([...queue.current])
+        if (next) void runUpload(next)
+        else {
+          advance(undefined)
+          manage(false)
+        }
         refreshHere()
       }
     }
@@ -1049,10 +1337,12 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   function pickFiles(d: DriveShare, p: string, files: File[] = []) {
     target.current = { id: d.id, path: p }
     if (files.length) void upload(files)
-    else input.current?.click()
+    else {
+      input.current?.removeAttribute('webkitdirectory')
+      input.current?.click()
+    }
   }
   function send(files: File[] = []) {
-    if (transfer.current) return toast(t('正在传输，请稍后再试', 'A transfer is in progress'))
     if (share?.upload && share.available !== false) {
       pickFiles(share, path, files)
       return
@@ -1106,15 +1396,18 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   ).map(([key, icon, label]) => ({
     label,
     icon,
-    active: key === prefs.sort,
-    run: () => settings({ ...prefs, sort: key as Sort }),
+    active: key === order,
+    run: () => {
+      rememberView({ sort: key as Sort })
+      settings({ ...prefs, sort: key as Sort })
+    },
   }))
   const createActions: MenuAction[] = []
-  if (root)
+  if (root && !status.restricted)
     createActions.push({
       label: t('新建共享文件夹', 'New shared folder'),
       icon: FolderPlus,
-      run: () => showNewShare(true),
+      run: addShare,
     })
   if (share?.upload && share.available !== false)
     createActions.push(
@@ -1122,8 +1415,22 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
         label: t('上传文件', 'Upload files'),
         icon: ArrowUpFromLine,
         run: () => send(),
-        disabled: !!progress,
+        disabled: !!progress?.download,
       },
+      ...('webkitdirectory' in document.createElement('input')
+        ? [
+            {
+              label: t('上传整个文件夹', 'Upload folder'),
+              icon: FolderUp,
+              disabled: !!progress?.download,
+              run: () => {
+                target.current = { id: share.id, path }
+                input.current?.setAttribute('webkitdirectory', '')
+                input.current?.click()
+              },
+            },
+          ]
+        : []),
       { label: t('新建文件', 'New file'), icon: FilePlus2, run: () => beginCreate('file') },
       { label: t('新建文件夹', 'New folder'), icon: FolderPlus, run: () => beginCreate('folder') },
     )
@@ -1144,6 +1451,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
     if (root && narrow)
       items.push({ label: t('资源监控', 'Resource monitor'), icon: Activity, run: () => showMonitor(true) })
     if (root && narrow) items.push({ label: t('最近使用', 'Recents'), icon: Clock3, run: () => go('recent') })
+    if (files && itemTools.undoAction) items.push(itemTools.undoAction)
     return items
   }
   const searchBar =
@@ -1162,6 +1470,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
   function changeView(layout: Layout) {
     if (layout === view) return
     memory.reflow()
+    rememberView({ view: layout })
     settings({ ...prefs, view: layout })
   }
   const controls = (
@@ -1233,7 +1542,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
                 aria-label={x.name}
                 title={collapsed ? x.name : undefined}
                 className={x.id === active ? 'active' : ''}
-                onClick={() => go(x.id)}
+                onClick={() => (x.id === 'trash' ? itemTools.recover({ root: '', path: '' }) : go(x.id))}
               >
                 <x.icon size={20} strokeWidth={1.85} />
                 {!collapsed && x.name}
@@ -1292,11 +1601,22 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
           const files = Array.from(e.dataTransfer.files)
           const over = (e.target as Element).closest<HTMLElement>('.file-row[data-row]')?.dataset.row
           const dir = visibleItems.find((i) => i.id === over && i.folder)
+          const entries = Array.from(e.dataTransfer.items)
+            .map((i) => i.webkitGetAsEntry?.())
+            .filter((v): v is FileSystemEntry => !!v)
+          if (entries.some((i) => i.isDirectory)) {
+            if (!share.upload || entries.length !== files.length)
+              return toast(t('无法读取完整目录', 'Unable to read directory'))
+            const dest = { id: share.id, path: dir ? dir.parts.join('/') : path }
+            void dropped(entries)
+              .then((b) => upload(b.files, dest, b.dirs))
+              .catch((e) => toast(message(e)))
+            return
+          }
           if (!dir) return send(files)
           const dest = status.shares.find((s) => s.id === dir.root)
           if (!dest?.upload || dest.available === false)
             return toast(t('无法写入这个文件夹', 'Cannot write to this folder'))
-          if (transfer.current) return toast(t('正在传输，请稍后再试', 'A transfer is in progress'))
           pickFiles(dest, dir.parts.join('/'), files)
         }}
       >
@@ -1429,7 +1749,21 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
         >
           <div className="browse-column">
             <div className="browse-scroll" ref={scroll} onContextMenu={filesClipboard.context(menu)}>
-              <div className="content" key={route}>
+              <div
+                className={trash ? 'content trash-content' : root ? 'content share-home' : 'content'}
+                key={route}
+              >
+                {trash && (
+                  <Recovery
+                    inline
+                    device={status.device.alias || status.device.name}
+                    shares={owner?.state.shares || status.shares}
+                    key={access}
+                    base={base}
+                    location={{ root: '', path: '' }}
+                    refresh={refreshHere}
+                  />
+                )}
                 {visiting && (
                   <DeviceVisit
                     key={route}
@@ -1455,7 +1789,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
                         : undefined
                     }
                     retry={status.firstShareReady ? undefined : refreshHere}
-                    addFolder={status.firstShareReady ? () => showNewShare(true) : undefined}
+                    addFolder={status.firstShareReady ? addShare : undefined}
                   />
                 )}
                 {files && !emptyPeer && (
@@ -1478,7 +1812,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
                     )}
                     {first ? (
                       <div className="first-folder">
-                        <button className="pick-first" onClick={() => showNewShare(true)}>
+                        <button className="pick-first" onClick={addShare}>
                           <FolderArt />
                           <span>
                             <Plus size={18} />
@@ -1500,7 +1834,8 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
                       </div>
                     ) : (loading && !page) || (showRecent && !latest && !nodes.length) ? (
                       <div className="live-empty">
-                        <div className="live-spinner" />
+                        <div className="live-spinner" aria-hidden="true" />
+                        <span role="status">{t('正在加载文件…', 'Loading files…')}</span>
                       </div>
                     ) : !nodes.length ? (
                       !(root && q && newest.length) && (
@@ -1553,6 +1888,22 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
                   </>
                 )}
                 {devices && deviceList()}
+                {transfers && progress && !progress.download && (
+                  <button className="tp-row" onClick={() => manage(true)}>
+                    {t('上传队列', 'Upload queue')} · {progress.name} ({1 + waiting.length})
+                  </button>
+                )}
+                {transfers && retryBatch && (
+                  <button
+                    className="tp-row"
+                    onClick={() => {
+                      retry(undefined)
+                      upload(retryBatch.files, retryBatch.dest)
+                    }}
+                  >
+                    {t('重试上传', 'Retry upload')} · {retryBatch.files[0]?.name}
+                  </button>
+                )}
                 {transfers &&
                   (history.length ? (
                     <div className="transfers">
@@ -1633,7 +1984,7 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
         {selectedTools}
         {narrow && !selecting && (
           <MobileNavigation
-            tabs={tabs}
+            tabs={hasTrash ? [...tabs.slice(0, -1), trashLink, tabs[tabs.length - 1]] : tabs}
             label={t('主导航', 'Navigation')}
             value={visiting || active === 'files' || recent ? 'devices' : active}
             go={(tab) => go(memory.mobileTarget(tab), false, tab === 'devices')}
@@ -1644,16 +1995,36 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
             {progress.download ? <ArrowDownToLine size={18} /> : <ArrowUpFromLine size={18} />}
             <div className="two-lines">
               <strong>
+                {progress.retrying && t('正在重连 · ', 'Reconnecting · ')}
+                {paused && t('暂停中 · ', 'Paused · ')}
+                {waiting.length > 0 && '+' + waiting.length + ' · '}
                 {progress.position && progress.position + ' · '}
                 {progress.name}
               </strong>
               <progress aria-label={progress.name} max={1} value={progress.value} />
             </div>
+            {!progress.download && (
+              <IconButton
+                icon={ListOrdered}
+                label={t('上传队列', 'Upload queue')}
+                onClick={() => manage(true)}
+              />
+            )}
+            {!progress.download && (
+              <IconButton
+                icon={paused ? Play : Pause}
+                label={paused ? t('继续上传', 'Resume upload') : t('暂停上传', 'Pause upload')}
+                onClick={() => (paused ? resume() : pauseUpload.current())}
+              />
+            )}
             {progress.value !== undefined && <small>{Math.round(progress.value * 100)}%</small>}
             <IconButton
               label={progress.download ? t('取消下载', 'Cancel download') : t('取消上传', 'Cancel upload')}
               icon={X}
-              onClick={() => transfer.current?.abort()}
+              onClick={() => {
+                resume()
+                transfer.current?.abort()
+              }}
             />
           </div>
         )}
@@ -1669,12 +2040,61 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
           e.target.value = ''
         }}
       />
+      {update && config && !snack && !progress && (
+        <a
+          className="toast glass"
+          href={'https://github.com/izcw/TailPool/releases/tag/' + update.tag}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t('发现新版本', 'New release')} · {update.tag}
+        </a>
+      )}
       {snack && !progress && !itemTools.viewing && (
         <div role="status" className="toast glass">
           {snack}
         </div>
       )}
       {popup && <Popup menu={popup} close={closeMenu} />}
+      {tasks && progress && (
+        <Modal title={t('上传队列', 'Upload queue')} close={() => manage(false)}>
+          <div className="sheet-body tp-panes">
+            <strong>{progress.name}</strong>
+            <progress max={1} value={progress.value} />
+            <small>
+              {progress.rate} · {t('在当前文件或分段完成后暂停', 'Pauses after this file or chunk')}
+            </small>
+            <div className="tp-buttons">
+              <button onClick={() => (paused ? resume() : pauseUpload.current())}>
+                {paused ? t('继续上传', 'Resume upload') : t('暂停上传', 'Pause upload')}
+              </button>
+              <button
+                onClick={() => {
+                  resume()
+                  transfer.current?.abort()
+                }}
+              >
+                {t('取消当前任务', 'Cancel current')}
+              </button>
+            </div>
+            {waiting.map((b, i) => (
+              <button
+                className="tp-row"
+                key={i}
+                onClick={() => {
+                  queue.current = queue.current.filter((v) => v !== b)
+                  updateQueue([...queue.current])
+                }}
+              >
+                <span>
+                  {b.files[0]?.name || b.dirs?.[0]} · {b.files.length}
+                </span>
+                <X size={16} />
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
       {uploadReport && <UploadSummary report={uploadReport} close={() => reportUpload(undefined)} />}
       {browserSave && transfers && (
         <Modal title={t('浏览器下载项', 'Browser downloads')} close={() => showBrowserSave(undefined)}>
@@ -1741,11 +2161,11 @@ export function Drive({ folders, status, refresh, base, desk, peer, selectPeer, 
       {newShare && root && (
         <NewShare
           base={base}
-          local={!!owner}
+          native={newShare.native}
           host={network.current.name}
-          close={() => showNewShare(false)}
+          close={cancelShare}
           done={(created) => {
-            showNewShare(false)
+            cancelShare()
             search('')
             refreshHere()
             toast(t('已添加共享文件夹 · ', 'Shared folder added · ') + created.name)

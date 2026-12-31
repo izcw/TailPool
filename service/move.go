@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -18,6 +19,7 @@ func (m *manager) moveItem(w http.ResponseWriter, r *http.Request, root, dest sh
 		return
 	}
 	var in struct {
+		Name        string `json:"name"`
 		Path        string `json:"path"`
 		Destination string `json:"destination"`
 		Changed     int64  `json:"changed"`
@@ -35,6 +37,21 @@ func (m *manager) moveItem(w http.ResponseWriter, r *http.Request, root, dest sh
 	src, err := root.resolve(in.Path, in.Folder)
 	if err != nil {
 		fileProblem(w, err)
+		return
+	}
+	newName := filepath.Base(src)
+	if strings.HasSuffix(r.URL.Path, "/rename") {
+		if !component(in.Name) || r.URL.Query().Get("revision") == "" {
+			fileProblem(w, fs.ErrInvalid)
+			return
+		}
+		newName = in.Name
+		in.Destination = filepath.ToSlash(filepath.Dir(src))
+		if in.Destination == "." {
+			in.Destination = ""
+		}
+	} else if in.Name != "" {
+		fileProblem(w, fs.ErrInvalid)
 		return
 	}
 	dst, err := dest.resolve(in.Destination, true)
@@ -55,19 +72,23 @@ func (m *manager) moveItem(w http.ResponseWriter, r *http.Request, root, dest sh
 	}
 	defer target.Close()
 	st, err := root.dir.Lstat(src)
-	if err != nil || redirect(st) || st.IsDir() != in.Folder || st.ModTime().UnixMilli() != in.Changed {
+	if err != nil || redirect(st) || st.IsDir() != in.Folder || st.ModTime().UnixMilli() != in.Changed || staleRevision(r, root.dir, src, st) {
 		problem(w, 409, "项目已改变，请先刷新。")
 		return
 	}
 	if r.Context().Err() != nil {
 		return
 	}
-	if err = renameExclusive(parent, target, filepath.Base(src)); errors.Is(err, syscall.EXDEV) {
+	if err = renameExclusive(parent, target, filepath.Base(src), newName); errors.Is(err, syscall.EXDEV) {
 		problem(w, 409, "无法跨磁盘分区移动，原项目已保留。可用复制粘贴。")
 		return
 	} else if err != nil {
 		fileProblem(w, err)
 		return
 	}
-	respond(w, 200, map[string]bool{"ok": true})
+	result := map[string]any{"ok": true}
+	if moved, e := dest.dir.Lstat(filepath.Join(dst, newName)); e == nil && os.SameFile(st, moved) {
+		result["revision"] = pathRevision(dest.dir, filepath.Join(dst, newName), itemRevision(moved))
+	}
+	respond(w, 200, result)
 }

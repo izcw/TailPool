@@ -1,5 +1,5 @@
 .sharing-sheet {
-  width: min(492px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   background: var(--bg);
 }
 .sharing-sheet .sheet-title {
@@ -106,9 +106,6 @@
   border-radius: 15px;
   padding: 10px;
   background: var(--soft);
-}
-.sharing-content .paste-path:focus-within {
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .qr-trigger {
   position: relative;
@@ -250,23 +247,6 @@
   color: var(--negative);
   background: color-mix(in srgb, var(--negative) 9%, transparent);
 }
-.shared-list .paste-path {
-  gap: 4px;
-  padding: 8px 10px 8px 16px;
-  border-radius: 16px;
-}
-.shared-list .paste-path input {
-  flex: 1;
-  font-size: 13px;
-}
-.shared-list .paste-path button {
-  width: 32px;
-  height: 32px;
-}
-.shared-list .paste-path button[type='submit'] {
-  color: var(--accent);
-  background: var(--accent-bg);
-}
 .shared-list .text-btn {
   justify-content: center;
   font-size: 13px;
@@ -292,7 +272,7 @@
     width: 100%;
   }
   .sharing-content {
-    padding: 3px 13px 10px;
+    padding: 6px 16px 20px;
   }
   .sharing-content .access-url {
     margin: 0 10px;
@@ -336,23 +316,32 @@
     height: 57px;
   }
 }
-@media (min-width: 741px) and (max-height: 820px) {
+@media (min-width: 741px) {
   .sharing-sheet .sheet-title {
-    padding-block: 11px 8px;
+    padding: 22px 25px 16px;
+  }
+  .sharing-content {
+    padding: 6px 26px 26px;
   }
   .sharing-content .host-line {
-    padding-top: 11px;
-    padding-bottom: 10px;
+    padding: 21px 20px;
+  }
+  .sharing-content .access-url {
+    margin-inline: 18px;
+    padding: 14px;
+    gap: 18px;
   }
   .sharing-content .access-scope {
-    padding-block: 9px;
+    padding: 16px 22px 19px;
+    line-height: 1.6;
+    font-size: 12px;
   }
   .sharing-content .folder-pref {
-    padding-block: 9px;
-    min-height: 56px;
+    padding: 18px 15px 18px 20px;
+    gap: 14px;
   }
   .sharing-content .pref-heading {
-    margin-block: 10px 6px;
+    margin: 26px 5px 14px;
   }
 }
 .location-note,
@@ -363,9 +352,78 @@
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
-.local-path + .pref-card,
 .new-share .pref-card + .pref-card {
   margin-top: 12px;
+}
+.sheet.new-share {
+  margin: auto;
+  border: 1px solid var(--edge);
+  border-radius: 26px;
+  animation: pop 0.2s ease-out;
+  width: min(504px, calc(100vw - 32px));
+  height: min(520px, 86dvh);
+}
+.sheet.new-share.native-confirm {
+  height: min(324px, 86dvh);
+}
+.new-share .sheet-inner {
+  padding-bottom: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+.new-share .sheet-title {
+  flex: none;
+}
+.new-share .sheet-title h2 {
+  font-size: 15px;
+}
+.new-share .sharing-content {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 18px;
+}
+.new-share .sharing-content > * {
+  flex: none;
+}
+.new-share .sharing-content .storage-folders {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 46px;
+}
+.new-share .storage-folders:has(.storage-children) {
+  min-height: 98px;
+}
+.new-share .storage-folders > button {
+  flex: none;
+}
+.new-share .sharing-content .storage-children {
+  max-height: none;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.new-share .sharing-content .storage-children.disk-list {
+  min-height: 52px;
+}
+.new-share .sharing-content .pref-line,
+.new-share .sharing-content .pref-line .two-lines strong {
+  font-size: 13px;
+}
+.new-share .sharing-content .pref-line {
+  padding: 8px 14px;
+  min-height: 46px;
+}
+.new-share .share-confirm button {
+  font-size: 13px;
+}
+.new-share .storage-title strong {
+  font-size: 13px;
+}
+.new-share .storage-title small,
+.new-share .location-note {
+  font-size: 11.5px;
 }
 .storage-title {
   display: flex;
@@ -386,17 +444,13 @@
   text-align: left;
 }
 .new-share .pref-line .folder-art {
-  width: 34px;
-  height: 30px;
+  width: 30px;
+  height: 26px;
 }
 /* Keep both actions and the selected path visible even in long folders. */
 .storage-children {
-  max-height: clamp(68px, 80dvh - 308px, 46dvh);
   overflow: hidden auto;
   overscroll-behavior: contain;
-}
-.storage-children.disk-list {
-  max-height: min(56dvh, 390px);
 }
 .new-share .disk-icon {
   display: grid;
@@ -408,14 +462,8 @@
   height: 34px;
   flex-shrink: 0;
 }
-.new-share .disk-list .pref-line {
-  min-height: 59px;
-}
 .storage-children > .pref-line {
   width: 100%;
-}
-.new-share .pref-line {
-  min-height: 50px;
 }
 .storage-empty,
 .share-confirm {
@@ -441,4 +489,69 @@
 }
 .share-confirm .location-note {
   margin: 0 4px;
+}
+
+.sharing-content .edit-share-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.edit-share-trigger > svg {
+  color: var(--accent);
+  flex: none;
+}
+@media (min-width: 741px) {
+  .sheet.edit-share {
+    width: 438px;
+  }
+}
+.edit-share .sharing-content {
+  gap: 18px;
+}
+.edit-share .sharing-content > * {
+  flex: none;
+}
+.edit-share-source {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 5px;
+}
+.edit-share-source .folder-art {
+  width: 45px;
+  flex: none;
+}
+.edit-share-source .two-lines {
+  min-width: 0;
+  gap: 4px;
+}
+.edit-share-source strong {
+  font-size: 15px;
+}
+.edit-share-source small {
+  font-size: 12px;
+  color: var(--secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.edit-share .sharing-content h3 {
+  margin: 0 6px 8px;
+  font-size: 13px;
+}
+.edit-share .pref-line[aria-pressed='true'] > svg {
+  color: var(--accent);
+}
+.edit-share .pref-line .two-lines small {
+  white-space: normal;
+}
+.edit-share .sharing-content > button[type='submit'] {
+  color: #fff;
+  background: #0862c7;
+  align-self: center;
+  min-width: 132px;
 }

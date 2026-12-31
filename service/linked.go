@@ -85,13 +85,13 @@ func peerOrigin(peer linkedDevice) string {
 func (m *manager) linkedFiles(w http.ResponseWriter, r *http.Request, target, op string) {
 	read := r.Method == "GET" || r.Method == "HEAD"
 	switch op {
-	case "clipboard", "clip-file", "share-folder": // authenticated reads and explicit writes
-	case "device", "devices", "destination", "resources", "list", "recent", "file", "motion", "archive", "bundle", "metadata":
+	case "clipboard", "clip-file", "share-folder", "destination": // authenticated reads and explicit writes
+	case "watch", "recovery", "version", "device", "devices", "resources", "list", "recent", "file", "motion", "archive", "bundle", "metadata":
 		if !read {
 			problem(w, 405, "请求方式无效。")
 			return
 		}
-	case "transfer", "move", "move-between", "copy", "sent-states", "upload", "upload-live", "folder", "edit", "trash", "transfer-states":
+	case "edit-share", "restore", "rename", "transfer", "move", "move-between", "copy", "sent-states", "upload", "upload-part", "upload-live", "folder", "edit", "trash", "transfer-states":
 		if r.Method != "POST" {
 			problem(w, 405, "请求方式无效。")
 			return
@@ -118,7 +118,7 @@ func (m *manager) linkedFiles(w http.ResponseWriter, r *http.Request, target, op
 		req.Header.Set("Origin", origin)
 		if op == "edit" {
 			req.Header.Set("Content-Type", "text/plain; charset=utf-8")
-		} else if op == "upload" || op == "upload-live" || op == "clip-file" {
+		} else if op == "upload" || op == "upload-part" || op == "upload-live" || op == "clip-file" {
 			req.Header.Set("Content-Type", "application/octet-stream")
 		} else {
 			req.Header.Set("Content-Type", "application/json")

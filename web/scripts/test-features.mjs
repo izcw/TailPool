@@ -358,6 +358,8 @@ async function batchAndTouch({ desk, page, shot }) {
     '分享',
     '传输',
     '编辑',
+    '重命名',
+    '历史版本',
     '删除',
   ])
   await expect(bar.locator('button.red')).toContainText('删除')

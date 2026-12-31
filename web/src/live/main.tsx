@@ -45,6 +45,9 @@ function Application() {
   const network = !local || !!peer
   const active = network ? remote : desk?.status
   const current = useRef<AbortController | null>(null)
+  // DeviceVisit just validated this peer. Consume its response once instead
+  // of competing with the first folder requests for the same connection.
+  const verifiedPeer = useRef<string | undefined>(undefined)
   const connect = useCallback(async () => {
     if (!network) {
       void reload()
@@ -84,7 +87,8 @@ function Application() {
   }, [base, network, reload, t])
   useEffect(() => {
     if (!network) return
-    void connect()
+    if (!verifiedPeer.current || verifiedPeer.current !== peer?.id) void connect()
+    verifiedPeer.current = undefined
     const poll = () => {
       if (!document.hidden) void connect()
     }
@@ -98,12 +102,13 @@ function Application() {
       document.removeEventListener('visibilitychange', poll)
       clearInterval(timer)
     }
-  }, [connect, network])
+  }, [connect, network, peer?.id])
   function selectPeer(next?: Peer, route = folders.get(next?.id || 'host') || 'files', connection?: Status) {
     current.current?.abort()
     current.current = null
     fail('')
     work(false)
+    verifiedPeer.current = connection ? next?.id : undefined
     setRemote(connection)
     history.replaceState(null, '', location.pathname + '#/' + route)
     setPeer(next)

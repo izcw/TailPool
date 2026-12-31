@@ -1,6 +1,6 @@
 {
   "name": "tailpool-web",
-  "version": "0.5.10",
+  "version": "0.6.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,11 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test --test-isolation=none tests/*.test.ts",
     "test:ui": "playwright test",
+    "test:shares": "node scripts/test-share-edit.mjs",
     "test:service": "node scripts/test-service.mjs",
+    "test:resume": "node scripts/test-resume.mjs",
+    "test:navigation": "node scripts/test-navigation.mjs",
+    "test:iteration": "node scripts/test-iteration.mjs",
     "test:features": "node scripts/test-features.mjs",
     "predev": "node scripts/assets.mjs",
     "prebuild": "node scripts/assets.mjs",
@@ -17,6 +21,7 @@
     "portable": "node scripts/assets.mjs && node scripts/portable.mjs",
     "build:service": "node scripts/assets.mjs && tsc --noEmit && node scripts/service.mjs",
     "bench:images": "node scripts/bench-images.mjs",
+    "bench:browse": "node scripts/bench-browse.mjs",
     "gallery": "node scripts/gallery.mjs",
     "build:desktop": "npm run build:service && node scripts/windows.mjs && node scripts/unix.mjs",
     "build:unix": "npm run build:service && node scripts/unix.mjs",
@@ -26,6 +31,7 @@
   "dependencies": {
     "@e965/xlsx": "0.20.3",
     "@fontsource-variable/inter": "^5.2.0",
+    "@noble/hashes": "2.0.1",
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-image": "3.35.3",
     "@tiptap/extension-list": "3.35.3",

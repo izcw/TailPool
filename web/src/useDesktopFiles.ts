@@ -13,6 +13,7 @@ type Options<T> = {
   items: T[]
   selected: string[] | null
   select: (ids: string[] | null) => void
+  rename?: (items: T[]) => void
   open: (item: T) => void
   copy: (items: T[]) => void
   cut: (items: T[]) => boolean
@@ -35,6 +36,7 @@ export function useDesktopFiles<T extends FileItem>({
   selected,
   select,
   open,
+  rename,
   copy,
   cut,
   cancelCut,
@@ -134,6 +136,23 @@ export function useDesktopFiles<T extends FileItem>({
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && paste) {
       e.preventDefault()
       if (!e.repeat) paste()
+    } else if (e.key === 'F2' && rename && prior.length && !e.repeat) {
+      e.preventDefault()
+      rename(items.filter((i) => prior.includes(i.id)))
+    } else if (
+      (e.code === 'Space' || e.key === 'Enter') &&
+      prior.length === 1 &&
+      !e.repeat &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      (!(e.target instanceof Element) || !e.target.closest('button:not(.open-item),a'))
+    ) {
+      const item = items.find((i) => i.id === prior[0])
+      if (item && (!item.folder || e.key === 'Enter')) {
+        e.preventDefault()
+        open(item)
+      }
     } else if (e.key === 'Delete' && remove && prior.length) {
       e.preventDefault()
       const ids = new Set(prior)

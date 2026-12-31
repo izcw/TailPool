@@ -171,66 +171,46 @@ button svg {
   pointer-events: none;
   -webkit-user-drag: none;
 }
-/* Thumb visibility never changes the width available to the content. */
-:where(
-  .side-scroll,
-  .browse-scroll,
-  .sheet-inner,
-  .sheet-body,
-  .pf-menu-body,
-  .file-inspector,
-  .viewer,
-  .destination-list,
-  .reader-scroll,
-  .pdf-page
-) {
-  --scroll-thumb: color-mix(in srgb, var(--secondary) 48%, transparent);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scroll-thumb) transparent;
+/* Keep the hit area stable on hover, including in nested dialogs and editors.
+   Non-auto CSS Scrollbars values override the WebKit thumb and button rules. */
+/* Style the scrollport itself on hover. Chromium may otherwise keep a
+   cached transparent thumb until the next layout. Reset on every element
+   so a hovered ancestor never reveals a nested list's thumb. */
+* {
+  --tp-scroll-thumb: transparent;
 }
-@media (hover: hover) and (pointer: fine) {
-  :where(
-    .side-scroll,
-    .browse-scroll,
-    .sheet-inner,
-    .sheet-body,
-    .pf-menu-body,
-    .file-inspector,
-    .viewer,
-    .destination-list,
-    .reader-scroll,
-    .pdf-page
-  ):not(:hover) {
-    --scroll-thumb: transparent;
+@media (any-hover: hover) {
+  *:hover {
+    --tp-scroll-thumb: color-mix(in srgb, var(--secondary) 50%, transparent);
   }
 }
 @supports selector(::-webkit-scrollbar) {
-  :where(
-    .side-scroll,
-    .browse-scroll,
-    .sheet-inner,
-    .sheet-body,
-    .pf-menu-body,
-    .file-inspector,
-    .viewer,
-    .destination-list,
-    .reader-scroll,
-    .pdf-page
-  ) {
-    scrollbar-width: auto;
-    scrollbar-color: auto;
-    &::-webkit-scrollbar {
-      width: 5px;
-      height: 5px;
-      background: transparent;
-    }
-    &::-webkit-scrollbar-thumb {
-      background: var(--scroll-thumb);
-      border-radius: 5px;
-    }
-    &::-webkit-scrollbar-corner {
-      background: transparent;
-    }
+  *::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+    background: transparent;
+  }
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-track-piece,
+  *::-webkit-scrollbar-corner,
+  *::-webkit-scrollbar-thumb {
+    background: transparent;
+    border: 0;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--tp-scroll-thumb);
+    border-radius: 999px;
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--tp-scroll-thumb) transparent;
   }
 }
 .app {
@@ -259,11 +239,14 @@ button svg {
   min-height: 100%;
   animation: enter 0.23s ease-out;
 }
+.content.share-home {
+  animation: none;
+}
 @keyframes enter {
   from {
     /* Moving a full-height panel creates a temporary scrollbar and
        changes the width of a swipe that starts on first paint. */
-    opacity: 0.48;
+    opacity: 0.9;
   }
 }
 .truncate,
@@ -1102,4 +1085,49 @@ button svg {
     white-space: normal;
     text-align: right;
   }
+}
+.files .open-item.is-renaming {
+  display: flex;
+}
+.files .is-renaming .item-title,
+.inline-name {
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+.inline-name {
+  display: flex;
+  flex-direction: column;
+  max-width: 32em;
+}
+.inline-name input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-bg);
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.grid .inline-name input {
+  text-align: center;
+}
+.inline-name input::selection {
+  color: white;
+  background: var(--accent);
+}
+.inline-name small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--negative);
+  font-size: 12px;
+}
+.narrow .inline-name input {
+  font-size: 16px;
 }

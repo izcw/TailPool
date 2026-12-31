@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -15,7 +16,9 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -99,6 +102,59 @@ func guard(addr string, local bool, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// Only embedded, content-hashed assets enter this cache. Never cache API
+// responses or files from a share. A new executable gets its own cache.
+var compressedAssets sync.Map // asset name -> func() []byte
+
+func acceptsGzip(header http.Header) bool {
+	for _, line := range header.Values("Accept-Encoding") {
+		for coding := range strings.SplitSeq(line, ",") {
+			name, params, err := mime.ParseMediaType(coding)
+			if err != nil {
+				continue
+			}
+			if !strings.EqualFold(name, "gzip") {
+				continue
+			}
+			if quality, ok := params["q"]; ok {
+				q, err := strconv.ParseFloat(quality, 64)
+				return err == nil && q > 0 && q <= 1
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func gzipAsset(name string) []byte {
+	if cached, ok := compressedAssets.Load(name); ok {
+		return cached.(func() []byte)()
+	}
+	// The first concurrent requests share one compression pass. Open our
+	// own reader so that its lifetime is independent of the request.
+	encode := sync.OnceValue(func() []byte {
+		// Service builds already contain the compressed entry script and stylesheet.
+		if packed, err := fs.ReadFile(assets, ".gzip/"+name); err == nil {
+			return packed
+		}
+		file, err := assets.Open(name)
+		if err != nil {
+			return nil
+		}
+		defer file.Close()
+		var buf bytes.Buffer
+		writer, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		_, err = io.Copy(writer, file)
+		if writer.Close() != nil || err != nil {
+			return nil
+		}
+		return buf.Bytes()
+	})
+	cached, _ := compressedAssets.LoadOrStore(name, encode)
+	return cached.(func() []byte)()
+}
+
 func web(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		http.NotFound(w, r)
@@ -134,6 +190,19 @@ func web(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(name, "assets/") {
 		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+		switch path.Ext(name) {
+		case ".js", ".mjs", ".css", ".svg", ".wasm":
+			w.Header().Add("Vary", "Accept-Encoding")
+			// Byte ranges still address the original file.
+			if info.Size() >= 4096 && r.Header.Get("Range") == "" && acceptsGzip(r.Header) {
+				if packed := gzipAsset(name); len(packed) > 0 && int64(len(packed)) < info.Size() {
+					w.Header().Set("Content-Encoding", "gzip")
+					w.Header().Set("Content-Length", strconv.Itoa(len(packed)))
+					http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(packed))
+					return
+				}
+			}
+		}
 	}
 	if seeker, ok := file.(io.ReadSeeker); ok {
 		http.ServeContent(w, r, name, time.Time{}, seeker)

@@ -324,13 +324,23 @@ func TestUnshareInterruptsStalledTransfer(t *testing.T) {
 	wait := func(want bool) {
 		t.Helper()
 		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); {
-			_, err := os.Stat(filepath.Join(first, "incomplete.bin"))
-			if (err == nil) == want {
+			entries, err := os.ReadDir(first)
+			must(t, err)
+			pending := false
+			for _, e := range entries {
+				if e.Name() == "incomplete.bin" {
+					t.Fatal("uncommitted upload was published")
+				}
+				if stagingName(e.Name()) {
+					pending = true
+				}
+			}
+			if pending == want {
 				return
 			}
 			time.Sleep(15 * time.Millisecond)
 		}
-		t.Fatalf("incomplete file present, expected %v", want)
+		t.Fatalf("staged transfer present, expected %v", want)
 	}
 	wait(true)
 	must(t, m.remove(id))
@@ -340,6 +350,23 @@ func TestUnshareInterruptsStalledTransfer(t *testing.T) {
 	wait(false)
 	if invoke(s, "GET", "/api/device", "", nil).Code != 200 {
 		t.Fatal("other shares went offline")
+	}
+	// Staging cleanup precedes the deferred activity write. Wait for that
+	// write before the test removes the settings directory.
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		events := m.events(nil, false)
+		if len(events) > 0 {
+			e := events[0]
+			if e.Action != "upload" || e.Name != "incomplete.bin" || e.Status < 400 {
+				t.Fatalf("unexpected interrupted upload record: %+v", e)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("interrupted upload was not logged")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

@@ -111,6 +111,15 @@ func thumbnail(w http.ResponseWriter, r *http.Request, f *os.File, info os.FileI
 		servePicture(w, r, b)
 		return
 	}
+	dir, _ := r.Context().Value(previewDir{}).(string)
+	dest := thumbPath(dir, key)
+	if edge == thumbEdge {
+		if data := readThumb(dest); data != nil {
+			cache.save(key, data)
+			servePicture(w, r, data)
+			return
+		}
+	}
 	var data []byte
 	// Release the decoder before streaming to a slow or suspended phone.
 	func() {
@@ -152,6 +161,11 @@ func thumbnail(w http.ResponseWriter, r *http.Request, f *os.File, info os.FileI
 			return
 		}
 		cache.save(key, data)
+		if edge == thumbEdge {
+			saveThumb(dest, data)
+		} else if extra != nil {
+			saveThumb(dest, extra)
+		}
 		if extra != nil {
 			if edge == viewEdge {
 				thumbs.save(key, extra)

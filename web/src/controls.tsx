@@ -254,7 +254,11 @@ export function Modal({
   const editing = className.split(' ').includes('editing')
   useLayoutEffect(() => {
     const d = ref.current!
-    if (editing || d.querySelector('.name-form, .preview-share') || d.classList.contains('sharing-sheet'))
+    if (
+      editing ||
+      d.querySelector('.name-form, .preview-share') ||
+      d.matches('.sharing-sheet, .restore-sheet')
+    )
       return fitKeyboard(d)
   }, [editing])
   const overlay = className.split(' ').some((part) => part === 'media-overlay' || part === 'file-view')
@@ -276,6 +280,9 @@ export function Modal({
       style={style}
       className={'sheet ' + className}
       onCancel={(e) => {
+        // A nested viewer can be portalled to body. React still propagates
+        // its cancel event through the parent dialog's component tree.
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         if (!e.currentTarget.querySelector('[role="alertdialog"]')) close()
       }}
@@ -379,7 +386,7 @@ export type MenuAction = {
   group?: boolean
   hint?: string
   disabled?: boolean
-  tone?: 'more' | 'favorite' | 'delete'
+  tone?: 'more' | 'favorite' | 'delete' | 'edit'
 }
 export type Anchor = { x: number; y: number; right?: boolean; trigger?: HTMLElement; source?: HTMLElement }
 export type PopupState = Anchor & { items: MenuAction[]; floating?: boolean; focus?: string }
@@ -640,7 +647,7 @@ export function InteractiveRow({
       capture,
     )
     window.addEventListener('pointerdown', cancel, capture)
-    window.addEventListener('blur', cancel, capture)
+    window.addEventListener('blur', cancel, { signal: ctrl.signal })
     if (swipe || onRemove)
       window.addEventListener(
         'touchmove',
@@ -650,7 +657,7 @@ export function InteractiveRow({
         },
         { ...capture, passive: false },
       )
-    // Reorderable devices distinguish a stationary hold from a drag on release.
+    // The device group owns the hold timer and the transition from menu to drag.
     if (reorderable && !offset) return
     s.timer = window.setTimeout(() => {
       s.block = true

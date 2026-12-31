@@ -33,7 +33,7 @@ type Options = {
   onAdded: () => void
   choose: () => void
   refresh: () => void
-  menu: (m: PopupState) => void
+  menu: (m: PopupState | undefined) => void
   toast: (msg: string) => void
 }
 type OnPhone = { order?: string[]; extra: Peer[]; hidden: string[]; names?: Record<string, string> }
@@ -127,7 +127,10 @@ export function useNetwork({
           ctrl.signal,
         )
         if (ctrl === flight.current) {
-          set((prev) => (revision === orderRevision.current ? next : { ...next, order: prev.order }))
+          set((prev) => {
+            const roster = revision === orderRevision.current ? next : { ...next, order: prev.order }
+            return JSON.stringify(prev) === JSON.stringify(roster) ? prev : roster
+          })
           fail(
             next.offline ? t('请检查本机的 Tailscale 连接。', 'Please check your Tailscale connection.') : '',
           )
@@ -360,6 +363,15 @@ export function useNetwork({
       })
     },
     open: (d) => visit(d as Peer),
+    dismissMenu: () => menu(undefined),
+    rename: (d) => {
+      setAlias(d.name)
+      warn('')
+      rename(d as Peer)
+    },
+    remove: (d) => {
+      if (d.id !== 'host') forget(d as Peer)
+    },
     menu: (d, pt, floating) => {
       const current = d as Peer
       const items: MenuAction[] = [
@@ -367,11 +379,7 @@ export function useNetwork({
         {
           icon: Pencil,
           label: t('重命名', 'Rename'),
-          run: () => {
-            setAlias(current.name)
-            warn('')
-            rename(current)
-          },
+          run: () => actions.rename(d),
         },
         {
           icon: RefreshCw,
@@ -387,7 +395,7 @@ export function useNetwork({
       if (d.id !== 'host')
         items.push(
           { icon: Settings2, label: t('连接设置', 'Connection settings'), run: () => devicesPanel(current) },
-          { icon: Trash2, label: t('移除设备', 'Remove device'), danger: true, run: () => forget(current) },
+          { icon: Trash2, label: t('移除设备', 'Remove device'), danger: true, run: () => actions.remove(d) },
         )
       menu({ ...pt, floating, items })
     },

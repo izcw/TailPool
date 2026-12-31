@@ -319,6 +319,24 @@
   font-weight: 550;
   font-size: 12px;
 }
+.wide .shares .item-title {
+  position: relative;
+}
+.wide .shares .open-item:hover .item-title[data-full-name]::after {
+  content: attr(data-full-name);
+  z-index: 1;
+  position: absolute;
+  bottom: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 5px 8px;
+  box-shadow: var(--shadow-soft);
+  pointer-events: none;
+}
 .wide .grid .file-row {
   border-radius: 20px;
 }
@@ -647,7 +665,6 @@
 
 .wide.collapsed .side {
   padding-inline: 12px;
-  scrollbar-width: none;
 }
 .wide.collapsed .side .brand {
   align-self: center;
@@ -682,7 +699,6 @@
   height: 36px;
 }
 .wide.collapsed .side-scroll {
-  scrollbar-width: none;
 }
 .wide.collapsed .device-hit {
   position: relative;

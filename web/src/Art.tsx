@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Ref } from 'react'
+import { memo, useEffect, useId, useRef, useState, type Ref } from 'react'
 import { Image, Play } from 'lucide-react'
 import { FileIcon } from './FileIcon'
 import { ext, isImage, isVideo, isLivePackage } from './model'
@@ -11,7 +11,7 @@ import { FolderArt } from './FolderArt'
 import type { FolderContents } from './folderContents'
 export { FolderArt }
 
-export function DeviceArt({
+export const DeviceArt = memo(function DeviceArt({
   machine,
   wallpaper,
   ref,
@@ -204,7 +204,7 @@ export function DeviceArt({
       )}
     </svg>
   )
-}
+})
 
 // A video thumbnail is a JPEG sent by the sharing computer. Do not create
 // a <video> per row: browsers can otherwise fetch megabytes of original data.

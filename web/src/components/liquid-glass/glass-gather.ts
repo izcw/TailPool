@@ -39,6 +39,7 @@
 // Nothing happens under reduced motion, or without WebGL2.
 // COPY THIS FILE VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
+import { glassContext } from './glass-context'
 import { drawDom } from './dom-snapshot'
 import { clamp, getGlassEngine, surfaceColorOf } from './engine'
 
@@ -249,7 +250,7 @@ function begin(): Begun | null {
   const canvas = document.createElement('canvas')
   // (As small as it can be until a lean gives it its size.)
   canvas.width = canvas.height = 1
-  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
+  const gl = glassContext(canvas)
   const picture = document.createElement('canvas')
   const ctx = picture.getContext('2d')
   if (!gl || !ctx) return null

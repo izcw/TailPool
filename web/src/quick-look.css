@@ -219,8 +219,6 @@
   padding: 0 1px;
   gap: 10px;
   text-align: start;
-  scrollbar-width: thin;
-  scrollbar-color: var(--active) transparent;
   overscroll-behavior: contain;
   user-select: text;
   -webkit-user-select: text;

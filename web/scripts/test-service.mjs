@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { resolve, dirname, join } from 'node:path'
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { chromium, webkit, expect } from '@playwright/test'
 
@@ -154,7 +154,39 @@ try {
   await expectLive(auto).toHaveCount(0)
   await expectLive(button(panel, '退出 TailPool')).toHaveCount(0)
   step('startup and confirmed quit are local settings only')
+  const originalPanel = await panel.locator('dialog.sharing-sheet').elementHandle()
+  const openSettings = () => originalPanel.evaluate((el) => el.isConnected && el.open)
+  const browsing = Promise.withResolvers()
+  const cancelPick = Promise.withResolvers()
+  await panel.route(
+    '**/api/manage/browse',
+    async (route) => {
+      browsing.resolve()
+      await cancelPick.promise
+      await route.fulfill({ json: { path: '' } })
+    },
+    { times: 1 },
+  )
+  await press(panel, '添加共享文件夹')
+  try {
+    await browsing.promise
+    assert.ok(await openSettings())
+    await expectLive(button(panel, '选择文件夹')).toBeDisabled()
+    await expectLive(button(panel, '添加共享文件夹')).toBeDisabled()
+  } finally {
+    cancelPick.resolve()
+  }
+  await expectLive(button(panel, '选择文件夹')).toBeEnabled()
+  assert.ok(await openSettings())
   await press(panel, '选择文件夹')
+  await expectLive(panel.locator('.new-share')).toContainText('共享资料')
+  await expectLive(button(panel, '在本机选择文件夹')).toHaveCount(0)
+  assert.ok(await openSettings())
+  await press(panel, '共享此文件夹')
+  await expectLive(panel.locator('.new-share')).toHaveCount(0)
+  assert.ok(await openSettings())
+  await originalPanel.dispose()
+  step('same sharing dialog remains open while picking, after cancellation and after confirmation')
   await expectLive(toggle(panel, '开始共享')).toBeEnabled()
   await checkSignIn(panel)
   step('refresh recognizes installation and sign-in without enabling sharing automatically')
@@ -272,6 +304,7 @@ try {
     const ev = { pointerType: 'touch', isPrimary: true, clientX: 130, clientY: box.y + 20, pointerId: 2 }
     await device.dispatchEvent('pointerdown', ev)
     await safari.locator('.device-item[data-lifted]').waitFor()
+    await expectLive(safari.locator('.popover.floating')).toBeVisible()
     await device.dispatchEvent('pointerup', ev)
     await safari.locator('.floating').waitFor()
     await menuItem(safari, '重命名').click()
@@ -558,15 +591,34 @@ try {
   assert.match(original, /^blob:/)
   assert.equal(await openLake(), original)
   assert.equal(fullImages().length, 1)
-  // Replace only the test fixture that shares the temporary wallpaper's parent.
-  copyFileSync('public/samples/sunset.jpg', join(dirname(wallpaper), '共享资料', '照片', '湖畔.jpg'))
-  const changed = safari.waitForResponse((r) => r.url().includes('/api/list?') && r.ok())
-  await press(safari, '刷新')
-  await changed
-  await expectLive(button(safari, '刷新')).toHaveAttribute('aria-busy', 'false')
-  assert.notEqual(await openLake(), original)
+  // A sync client can replace a photo while preserving size and visible mtime.
+  // A cached view of the old photo must not be shown for the new list entry.
+  const lake = join(dirname(wallpaper), '共享资料', '照片', '湖畔.jpg')
+  const replaced = join(dirname(wallpaper), 'previous-lake.jpg')
+  const stamp = Number(fullImages()[0].searchParams.get('v'))
+  const sameSize = Buffer.alloc(readFileSync(lake).length)
+  sameSize.set(readFileSync('public/samples/sunset.jpg'))
+  renameSync(lake, replaced)
+  writeFileSync(lake, sameSize, { flag: 'wx' })
+  const preserved = (stamp + 0.5) / 1000
+  utimesSync(lake, preserved, preserved)
+  const refreshPhotos = async () => {
+    const changed = safari.waitForResponse((r) => r.url().includes('/api/list?') && r.ok())
+    await press(safari, '刷新')
+    await changed
+    await expectLive(button(safari, '刷新')).toHaveAttribute('aria-busy', 'false')
+  }
+  await refreshPhotos()
+  const replacement = await openLake()
+  assert.notEqual(replacement, original, 'cached the wrong photo after same-size replacement')
   assert.equal(fullImages().length, 2)
-  assert.notEqual(fullImages()[0].searchParams.get('v'), fullImages()[1].searchParams.get('v'))
+  assert.equal(fullImages()[0].searchParams.get('v'), fullImages()[1].searchParams.get('v'))
+  assert.equal(await openLake(), replacement)
+  copyFileSync('public/samples/sunset.jpg', lake)
+  await refreshPhotos()
+  assert.notEqual(await openLake(), replacement)
+  assert.equal(fullImages().length, 3)
+  assert.notEqual(fullImages()[1].searchParams.get('v'), fullImages()[2].searchParams.get('v'))
   await press(safari, '返回')
   await press(safari, '视频')
   step('full picture reused after reopening and replaced on content change')
@@ -780,12 +832,9 @@ try {
   await home.reload()
   await expectLive(home.locator('.mobile-title h1')).toHaveText('新目录')
   await press(panel, '添加共享文件夹')
-  await menuItem(panel, '输入路径').click()
-  await expectLive(panel.getByLabel('文件夹路径')).toBeFocused()
-  await press(panel, '取消输入')
-  await press(panel, '添加共享文件夹')
-  await menuItem(panel, '选择文件夹').click()
-  await press(panel, '只读共享')
+  await expectLive(panel.getByLabel('文件夹路径')).toHaveCount(0)
+  await expectLive(button(panel, '在本机选择文件夹')).toHaveCount(0)
+  await press(panel, '共享此文件夹')
   await expectLive(panel.getByRole('combobox', { name: /权限 · 手机收件箱/ })).toBeVisible()
   await safari.goto(base + '#/files')
   await safari.reload()

@@ -72,7 +72,7 @@ func (d receiver) query(ctx context.Context, op string, q url.Values, body any, 
 		return errConnect
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(result) != nil {
+	if (resp.StatusCode != 200 && !(op == "folder" && resp.StatusCode == 201)) || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(result) != nil {
 		return errConnect
 	}
 	return nil
@@ -83,13 +83,14 @@ type writableRoot struct {
 	Name string `json:"name"`
 }
 
-func (d receiver) roots(ctx context.Context) ([]writableRoot, error) {
+func (d receiver) roots(ctx context.Context) ([]writableRoot, bool, error) {
 	var info struct {
-		Device device      `json:"device"`
-		Shares []shareInfo `json:"shares"`
+		Device     device      `json:"device"`
+		Shares     []shareInfo `json:"shares"`
+		PartUpload bool        `json:"partUpload"`
 	}
 	if err := d.query(ctx, "device", nil, nil, &info); err != nil || info.Device.IP != d.peer.Address {
-		return nil, errConnect
+		return nil, false, errConnect
 	}
 	out := []writableRoot{}
 	for _, s := range info.Shares {
@@ -97,7 +98,7 @@ func (d receiver) roots(ctx context.Context) ([]writableRoot, error) {
 			out = append(out, writableRoot{s.ID, s.Name})
 		}
 	}
-	return out, nil
+	return out, info.PartUpload, nil
 }
 func canReceive(shares []writableRoot, id string) bool {
 	for _, s := range shares {
@@ -125,7 +126,7 @@ func validDestination(folder string) bool {
 // Only return the folders needed by the picker. Never proxy the peer's
 // arbitrary response or expose its administrative endpoint.
 func (m *manager) destination(w http.ResponseWriter, r *http.Request, remote *sharedServer, op string) {
-	if (op == "destination" && r.Method != "GET") || (op == "sent-states" && r.Method != "POST") {
+	if (op == "destination" && r.Method != "GET" && r.Method != "POST") || (op == "sent-states" && r.Method != "POST") {
 		problem(w, 405, "请求方式无效。")
 		return
 	}
@@ -162,12 +163,16 @@ func (m *manager) destination(w http.ResponseWriter, r *http.Request, remote *sh
 		respond(w, 200, states)
 		return
 	}
-	shares, err := d.roots(ctx)
+	shares, _, err := d.roots(ctx)
 	if err != nil {
 		problem(w, 503, err.Error())
 		return
 	}
 	id := q.Get("share")
+	if id == "" && r.Method == "POST" {
+		fileProblem(w, fs.ErrInvalid)
+		return
+	}
 	if id == "" {
 		respond(w, 200, map[string]any{"shares": shares})
 		return
@@ -180,6 +185,26 @@ func (m *manager) destination(w http.ResponseWriter, r *http.Request, remote *sh
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	if !validDestination(path) || offset < 0 || offset > 100000 {
 		fileProblem(w, fs.ErrInvalid)
+		return
+	}
+	if r.Method == "POST" {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if !bodyJSON(w, r, &in) {
+			return
+		}
+		if !component(in.Name) {
+			fileProblem(w, fs.ErrInvalid)
+			return
+		}
+		var result receipt
+		args := url.Values{"share": {id}, "path": {path}, "name": {in.Name}}
+		if e := d.query(ctx, "folder", args, struct{}{}, &result); e != nil || !result.OK || result.Name != in.Name {
+			problem(w, 409, "无法新建接收目录，请检查同名项目、连接和写入权限。")
+			return
+		}
+		respond(w, 201, map[string]bool{"ok": true})
 		return
 	}
 	var page struct {
@@ -215,6 +240,7 @@ type sendRequest struct {
 	DestPath  string `json:"destPath"`
 }
 type receipt struct {
+	Size     *int64 `json:"size,omitempty"`
 	OK       bool   `json:"ok"`
 	Name     string `json:"name"`
 	Changed  int64  `json:"changed"`
@@ -225,6 +251,11 @@ type sendResult struct {
 	status  int
 	message string
 }
+
+func receiverFull() sendResult {
+	return sendResult{status: http.StatusInsufficientStorage, message: "接收设备的目标磁盘空间不足，请释放空间后重试。"}
+}
+
 type progressReader struct {
 	reader io.Reader
 	sent   atomic.Int64
@@ -259,7 +290,12 @@ func (d receiver) upload(ctx context.Context, in sendRequest, name string, reade
 	var out receipt
 	switch resp.StatusCode {
 	case 201:
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&out); err == nil && out.OK && out.Name == name && reader.sent.Load() == in.Size {
+		// Require one complete receipt. A truncated HTTP response or trailing
+		// data must not turn an uncertain delivery into a successful record.
+		const maxReceipt = 16 << 10
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxReceipt+1))
+		if readErr == nil && len(data) <= maxReceipt && json.Unmarshal(data, &out) == nil &&
+			out.OK && out.Name == name && (out.Size == nil || *out.Size == in.Size) && reader.sent.Load() == in.Size {
 			return sendResult{receipt: out, status: 201}
 		}
 	case 409:
@@ -272,6 +308,8 @@ func (d receiver) upload(ctx context.Context, in sendRequest, name string, reade
 		}
 	case 403, 404:
 		return sendResult{status: 403, message: "目标已关闭或没有写入权限。"}
+	case http.StatusInsufficientStorage:
+		return receiverFull()
 	}
 	return sendResult{status: 502, message: "接收设备未确认传输完成，请检查目标目录。"}
 }
@@ -302,7 +340,7 @@ func (m *manager) sendToPeer(w http.ResponseWriter, r *http.Request, s share, re
 		fileProblem(w, fs.ErrPermission)
 		return
 	}
-	if expected.ModTime().UnixMilli() != in.Changed || expected.Size() != in.Size {
+	if expected.ModTime().UnixMilli() != in.Changed || expected.Size() != in.Size || staleRevision(r, s.dir, src, expected) {
 		problem(w, 409, "源文件已变化，请刷新后重试。")
 		return
 	}
@@ -313,7 +351,7 @@ func (m *manager) sendToPeer(w http.ResponseWriter, r *http.Request, s share, re
 		problem(w, 503, "接收设备已离线或不属于当前账号。")
 		return
 	}
-	roots, err := d.roots(ctx)
+	roots, parts, err := d.roots(ctx)
 	if err != nil {
 		problem(w, 503, err.Error())
 		return
@@ -329,13 +367,19 @@ func (m *manager) sendToPeer(w http.ResponseWriter, r *http.Request, s share, re
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !os.SameFile(st, expected) || st.Size() != in.Size || !st.ModTime().Equal(expected.ModTime()) {
+	if err != nil || !os.SameFile(st, expected) || st.Size() != in.Size || itemRevision(st) != itemRevision(expected) {
 		problem(w, 409, "源文件已变化，请刷新后重试。")
 		return
 	}
-	reader := &progressReader{reader: io.LimitReader(f, in.Size)}
+	reader := &progressReader{reader: readSnapshot(f, st)}
 	done := make(chan sendResult, 1)
-	go func() { done <- d.upload(ctx, in, filepath.Base(src), reader) }()
+	go func() {
+		if parts && in.Size > partBytes {
+			done <- d.sendParts(ctx, in, s.ID, f, st, reader)
+			return
+		}
+		done <- d.upload(ctx, in, filepath.Base(src), reader)
+	}()
 	var events *json.Encoder
 	var tick <-chan time.Time
 	if r.Header.Get("Accept") == transferStream {

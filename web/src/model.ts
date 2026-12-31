@@ -148,13 +148,15 @@ export function freeName(lib: Library, parent: string, name: string) {
   while (occupied(lib, parent, next)) next = base + ' (' + ++i + ')' + suffix
   return next
 }
+let names: Intl.Collator | undefined
 export function sorted(items: FileItem[], by: Sort) {
   if (by === 'default') return [...items]
   return [...items].sort((a, b) => {
     if (a.folder !== b.folder) return a.folder ? -1 : 1
     if (by === 'size') return (b.size || 0) - (a.size || 0)
     if (by === 'date') return b.changed - a.changed
-    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' })
+    names ??= new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+    return names.compare(a.name, b.name)
   })
 }
 export function remove(lib: Library, items: FileItem[]): Library {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Eye,
   FolderOpen,
@@ -22,9 +22,12 @@ import type { DriveShare, RemoteEntry, Status } from './api'
 import { ApiError, request, params, saveText, message } from './api'
 import { ShareLink } from '../ShareLink'
 import type { Desk } from './Panel'
+import { EditShare } from './EditShare'
+import { Recovery, BatchRename, restoreURL, type Location } from './Recovery'
+import { History, TextCursorInput, Undo2 } from 'lucide-react'
 import { Viewer } from '../Viewer'
 
-export type LiveItem = FileItem & { root: string; rootName: string; parts: string[] }
+export type LiveItem = FileItem & { revision?: string; root: string; rootName: string; parts: string[] }
 type MoveTarget = Pick<LiveItem, 'root' | 'parts' | 'name'>
 
 export function canRelocate(shares: DriveShare[], items: LiveItem[], target?: MoveTarget) {
@@ -65,21 +68,24 @@ export function liveItem(base: string, s: DriveShare, e?: RemoteEntry, parent: s
   const parts = e ? [...parent, e.name] : []
   const folder = e?.folder ?? true
   const path = parts.join('/')
+  // Keep the numeric timestamp for older servers. Include the file identity
+  // in cache keys even when a sync tool preserves both timestamp and size.
+  const version: Record<string, string> = { v: String(e?.changed ?? s.changed) }
+  if (e?.revision) version.rev = e.revision
   return {
     id: s.id + '/' + path,
     name: e?.name || s.name,
     changed: e?.changed ?? s.changed,
+    revision: e?.revision,
     folder,
     badge: e ? undefined : badge(s.name),
     size: folder ? undefined : e!.size,
     live: e?.live,
     motionURL:
       e && !folder && (isMotionStill(e.name) || isLivePackage(e.name))
-        ? base + 'motion?' + params(s.id, path, { v: String(e.changed) })
+        ? base + 'motion?' + params(s.id, path, version)
         : undefined,
-    remote: folder
-      ? undefined
-      : base + 'file?' + params(s.id, path, { v: String(e!.changed), size: String(e!.size) }),
+    remote: folder ? undefined : base + 'file?' + params(s.id, path, { ...version, size: String(e!.size) }),
     parts,
     parent: folderUrl(s.id, parent),
     locationName: parent.at(-1) || s.name,
@@ -87,12 +93,11 @@ export function liveItem(base: string, s: DriveShare, e?: RemoteEntry, parent: s
     rootName: s.name,
     readOnly: !s.upload,
     access: s.edit ? 'edit' : s.upload ? 'upload' : 'read',
-    folderInfo: folder
-      ? base + 'metadata?' + params(s.id, path, { folder: '1', v: String(e?.changed ?? s.changed) })
-      : undefined,
+    folderInfo: folder ? base + 'metadata?' + params(s.id, path, { folder: '1', ...version }) : undefined,
   }
 }
 type Mark = {
+  revision?: string
   root: string
   parts: string[]
   folder: boolean
@@ -118,6 +123,7 @@ function readMarks(key: string): Mark[] {
             parts: m.parts,
             folder: m.folder,
             changed: m.changed,
+            revision: typeof m.revision === 'string' ? m.revision : undefined,
             size: m.size,
             favorite: true,
           }))
@@ -159,6 +165,12 @@ export function useItems({
   const [marks, save] = useState<Mark[]>(() => readMarks(key))
   const [preview, show] = useState<LiveItem>()
   const [editor, edit] = useState<LiveItem>()
+  const [recovery, recover] = useState<Location>()
+  const [editingShare, editShare] = useState<DriveShare>()
+  const [renaming, rename] = useState<LiveItem[]>()
+  type Undo = () => Promise<void>
+  const [steps, remember] = useState<Undo[]>([])
+  const undoing = useRef(false)
   const [trash, askRemove] = useState<LiveItem[]>()
   const [batch, showBatch] = useState<{ done: number; total: number }>()
   const moving = useRef<AbortController | undefined>(undefined)
@@ -182,6 +194,8 @@ export function useItems({
     if (preview && !find(preview)) show(undefined)
     if (editor && !find(editor)?.edit) edit(undefined)
     if (trash && !mayRemove(trash)) askRemove(undefined)
+    if (renaming && !mayRemove(renaming)) rename(undefined)
+    if (recovery && (status.restricted || !status.recovery)) recover(undefined)
     if (link && (!find(link) || !fileLink(link))) copy(undefined)
     save((prev) => (prev.every(find) ? prev : prev.filter(find)))
   }, [status])
@@ -192,25 +206,38 @@ export function useItems({
       /* Session-only mode. */
     }
   }, [key, marks])
-  const index = new Map(marks.map((m) => [m.root + '/' + m.parts.join('/'), m]))
-  function decorate(i: LiveItem) {
-    const m = index.get(i.id)
-    return { ...i, favorite: m?.favorite }
-  }
-  const favorites = marks
-    .filter((m) => m.favorite && find(m))
-    .map((m) => {
+  const index = useMemo(() => new Map(marks.map((m) => [m.root + '/' + m.parts.join('/'), m])), [marks])
+  const decorate = useCallback(
+    (i: LiveItem) => {
+      const favorite = index.get(i.id)?.favorite
+      return i.favorite === favorite ? i : { ...i, favorite }
+    },
+    [index],
+  )
+  const favorites = useMemo(() => {
+    const shares = new Map(status.shares.map((share) => [share.id, share]))
+    return marks.flatMap((m) => {
+      const share = shares.get(m.root)
+      if (!m.favorite || !share) return []
       const file = m.parts.length
-        ? { name: m.parts.at(-1)!, folder: m.folder, size: m.size || 0, changed: m.changed }
+        ? {
+            name: m.parts.at(-1)!,
+            folder: m.folder,
+            size: m.size || 0,
+            changed: m.changed,
+            revision: m.revision,
+          }
         : undefined
-      return decorate(liveItem(base, find(m)!, file, m.parts.slice(0, -1)))
+      return [decorate(liveItem(base, share, file, m.parts.slice(0, -1)))]
     })
+  }, [marks, status.shares, base, decorate])
   function markFor(i: LiveItem): Mark {
     return {
       root: i.root,
       parts: i.parts,
       folder: i.folder,
       changed: i.changed,
+      revision: i.revision,
       size: i.size,
       favorite: true,
     }
@@ -255,23 +282,120 @@ export function useItems({
     }
     copy(i)
   }
+  async function undo() {
+    if (!steps.length || undoing.current || deleting.current || moving.current) return
+    undoing.current = true
+    const pending = [...steps]
+    try {
+      while (pending.length) {
+        await pending[pending.length - 1]()
+        pending.pop()
+      }
+      toast(t('已撤销', 'Undone'))
+    } catch (e) {
+      toast(message(e))
+    } finally {
+      remember(pending)
+      undoing.current = false
+      refresh()
+    }
+  }
+  const undoAction: MenuAction | undefined = steps.length
+    ? { icon: Undo2, label: t('撤销上次操作', 'Undo last action'), run: () => void undo() }
+    : undefined
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.key.toLowerCase() !== 'z' ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.shiftKey ||
+        !steps.length ||
+        document.querySelector('dialog[open]') ||
+        (e.target as HTMLElement)?.closest('textarea,input,[contenteditable]')
+      )
+        return
+      e.preventDefault()
+      void undo()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  function updateMarks(i: LiveItem, root: string, parts: string[], revision?: string) {
+    save((prev) =>
+      prev.map((m) =>
+        m.root === i.root && i.parts.every((p, j) => m.parts[j] === p)
+          ? {
+              ...m,
+              root,
+              revision: m.parts.length === i.parts.length ? revision : m.revision,
+              parts: [...parts, ...m.parts.slice(i.parts.length)],
+            }
+          : m,
+      ),
+    )
+  }
+  async function changeName(i: LiveItem, name: string) {
+    const result = await request<{ revision: string }>(
+      base + 'rename?' + params(i.root, '', { revision: i.revision! }),
+      { path: i.parts.join('/'), folder: i.folder, changed: i.changed, name },
+    )
+    const parts = [...i.parts.slice(0, -1), name]
+    updateMarks(i, i.root, parts, result.revision)
+    return { ...i, name, parts, revision: result.revision }
+  }
+  async function submitNames(names: string[]) {
+    if (!renaming) return
+    const actions: Undo[] = []
+    try {
+      for (const [j, i] of renaming.entries()) {
+        const renamed = await changeName(i, names[j])
+        if (renamed.revision)
+          actions.push(async () => {
+            await changeName(renamed, i.name)
+          })
+      }
+      rename(undefined)
+      toast(t('已重命名', 'Renamed'))
+    } catch (e) {
+      if (!actions.length) throw e
+      rename(undefined)
+      toast(actions.length + ' / ' + names.length + ' · ' + message(e))
+    } finally {
+      if (actions.length) {
+        remember(actions)
+        refresh()
+      }
+    }
+  }
   async function discard(items: LiveItem[]) {
     if (deleting.current || !mayRemove(items)) return
     const ctrl = (deleting.current = new AbortController())
     const top = outermost(items)
     const deleted = new Set<string>()
+    const restore: Undo[] = []
     if (top.length > 1) showBatch({ done: 0, total: top.length })
     let failure = ''
     try {
       for (const i of top) {
-        await request(
+        const result = await request<{ key: string; revision: string }>(
           base +
             'trash?' +
-            params(i.root, i.parts.join('/'), { folder: i.folder ? '1' : '0', changed: String(i.changed) }),
+            params(i.root, i.parts.join('/'), {
+              folder: i.folder ? '1' : '0',
+              changed: String(i.changed),
+              ...(i.revision ? { revision: i.revision } : {}),
+            }),
           {},
           ctrl.signal,
         )
         deleted.add(i.id)
+        if (result.key && result.revision)
+          restore.push(() =>
+            request<void>(
+              restoreURL(base, i.root, { name: i.name, parent: i.parts.slice(0, -1).join('/'), ...result }),
+              {},
+            ),
+          )
         if (top.length > 1) showBatch({ done: deleted.size, total: top.length })
       }
     } catch (e) {
@@ -281,6 +405,7 @@ export function useItems({
         deleting.current = undefined
         showBatch(undefined)
         if (deleted.size) {
+          remember(restore)
           save((prev) =>
             prev.filter(
               (m) => !m.parts.some((_, j) => deleted.has(m.root + '/' + m.parts.slice(0, j + 1).join('/'))),
@@ -297,6 +422,7 @@ export function useItems({
   async function move(selection: LiveItem[], target: MoveTarget) {
     if (moving.current || deleting.current)
       return toast(t('请等待当前操作完成', 'Wait for the current operation to finish'))
+    const actions: Undo[] = []
     const items = outermost(selection)
     if (!canRelocate(status.shares, items, target)) return toast(t('无法移到此位置', 'Cannot move here'))
     const ctrl = (moving.current = new AbortController())
@@ -306,11 +432,12 @@ export function useItems({
       for (const i of items) {
         if (ctrl.signal.aborted) break
         try {
+          const version = i.revision ? { revision: i.revision } : undefined
           const action =
             i.root === target.root
-              ? 'move?' + params(i.root, '')
-              : 'move-between?' + params(i.root, '', { to: target.root })
-          await request(
+              ? 'move?' + params(i.root, '', version)
+              : 'move-between?' + params(i.root, '', { to: target.root, ...version })
+          const result = await request<{ revision?: string }>(
             base + action,
             {
               path: i.parts.join('/'),
@@ -321,17 +448,22 @@ export function useItems({
             ctrl.signal,
           )
           count++
-          save((prev) =>
-            prev.map((m) =>
-              m.root === i.root && i.parts.every((p, j) => m.parts[j] === p)
-                ? {
-                    ...m,
-                    root: target.root,
-                    parts: [...target.parts, i.name, ...m.parts.slice(i.parts.length)],
-                  }
-                : m,
-            ),
-          )
+          const nextParts = [...target.parts, i.name]
+          updateMarks(i, target.root, nextParts, result.revision)
+          if (result.revision)
+            actions.push(async () => {
+              const action =
+                target.root === i.root
+                  ? 'move?' + params(i.root, '', { revision: result.revision! })
+                  : 'move-between?' + params(target.root, '', { to: i.root, revision: result.revision! })
+              const restored = await request<{ revision: string }>(base + action, {
+                path: nextParts.join('/'),
+                destination: i.parts.slice(0, -1).join('/'),
+                changed: i.changed,
+                folder: i.folder,
+              })
+              updateMarks({ ...i, root: target.root, parts: nextParts }, i.root, i.parts, restored.revision)
+            })
           if (items.length > 1 && count < items.length)
             toast(t('正在移动', 'Moving') + ' ' + count + ' / ' + items.length)
         } catch (error) {
@@ -342,11 +474,18 @@ export function useItems({
     } finally {
       if (moving.current === ctrl) {
         moving.current = undefined
+        if (count) remember(actions)
         refresh()
         const prefix = items.length > 1 ? count + ' / ' + items.length + ' · ' : ''
         toast(prefix + (failure || t('已移动到「' + target.name + '」', 'Moved to ' + target.name)))
       }
     }
+  }
+  function shareEditor(i: LiveItem): MenuAction | undefined {
+    if (i.parts.length || !status.editShare || status.restricted) return
+    const folder = find(i)
+    if (!folder) return
+    return { icon: Pencil, label: t('编辑共享文件夹', 'Edit shared folder'), run: () => editShare(folder) }
   }
   function actionsFor(i: LiveItem, floating: boolean) {
     const items: MenuAction[] = [
@@ -356,6 +495,8 @@ export function useItems({
         run: () => open(i),
       },
     ]
+    const editFolder = shareEditor(i)
+    if (editFolder) items.push(editFolder)
     const access = find(i)
     const mayChange = !!access?.edit && i.parts.length > 0
     items.push(
@@ -372,8 +513,17 @@ export function useItems({
       },
     )
     if (fileLink(i)) items.push({ icon: Share, label: t('分享', 'Share'), run: () => void share(i) })
-    if (!i.folder) items.push({ icon: Send, label: t('传输', 'Transfer'), run: () => transfer([i]) })
+    if (!status.restricted && (!i.folder || (status.recovery && i.parts.length && i.revision)))
+      items.push({ icon: Send, label: t('传输', 'Transfer'), run: () => transfer([i]) })
     if (mayChange && isText(i)) items.push({ icon: Pencil, label: t('编辑', 'Edit'), run: () => edit(i) })
+    if (mayChange && status.recovery && i.revision)
+      items.push({ icon: TextCursorInput, label: t('重命名', 'Rename'), run: () => rename([i]) })
+    if (mayChange && status.recovery && isText(i))
+      items.push({
+        icon: History,
+        label: t('历史版本', 'Version history'),
+        run: () => recover({ root: i.root, path: i.parts.slice(0, -1).join('/'), name: i.name }),
+      })
     if (owner && !i.parts.length)
       items.push(
         { icon: Settings2, label: t('共享设置', 'Sharing'), group: true, run: owner.configure },
@@ -405,6 +555,14 @@ export function useItems({
     menu({ ...pt, items: actionsFor(i as LiveItem, floating), floating, focus: i.id })
   }
   const actions: ItemActions = {
+    renaming:
+      renaming?.length === 1
+        ? {
+            id: renaming[0].id,
+            cancel: () => rename(undefined),
+            submit: (value) => submitNames([value]),
+          }
+        : undefined,
     open: (i) => open(i as LiveItem),
     select: (i) => open(i as LiveItem),
     locate: go,
@@ -421,6 +579,8 @@ export function useItems({
           run: () => toggle(i),
         },
       ]
+      const editFolder = shareEditor(i)
+      if (editFolder) choices.splice(1, 0, { ...editFolder, label: t('编辑', 'Edit'), tone: 'edit' })
       if (i.parts.length && find(i)?.edit)
         choices.push({ icon: Trash2, tone: 'delete', label: t('删除', 'Delete'), run: () => remove(i) })
       else if (owner && !i.parts.length)
@@ -436,6 +596,39 @@ export function useItems({
   const current = editor || preview
   const dialog = (visible: LiveItem[]) => (
     <>
+      {editingShare && status.editShare && !status.restricted && (
+        <EditShare
+          base={base}
+          folder={editingShare}
+          device={status.device.alias || status.device.name}
+          localPath={owner?.state.shares.find((s) => s.id === editingShare.id)?.path}
+          close={() => editShare(undefined)}
+          done={() => {
+            editShare(undefined)
+            if (owner) void owner.reload()
+            else refresh()
+            toast(t('共享设置已保存', 'Shared folder updated'))
+          }}
+        />
+      )}
+      {recovery && !status.restricted && status.recovery && (
+        <Recovery
+          shares={owner?.state.shares || status.shares}
+          device={status.device.alias || status.device.name}
+          key={JSON.stringify([base, status.shares.map((s) => [s.id, s.edit, s.upload, s.available])])}
+          base={base}
+          location={recovery}
+          close={() => recover(undefined)}
+          refresh={refresh}
+        />
+      )}
+      {renaming && renaming.length > 1 && (
+        <BatchRename
+          names={renaming.map((i) => i.name)}
+          close={() => rename(undefined)}
+          submit={submitNames}
+        />
+      )}
       {current && (
         <Viewer
           item={current}
@@ -489,8 +682,8 @@ export function useItems({
                 .map((i) => i.name)
                 .join('、') + (trash.length > 3 ? '…' : ''),
             detail: t(
-              '将移入原目录的 PF-TRASH，可在共享电脑上找回。',
-              'The item will be moved to PF-TRASH in its original folder. Restore it on the sharing computer.',
+              '将移入原目录的 PF-TRASH，可从回收站找回。',
+              'The item will be moved to PF-TRASH in its original folder. Recover it from Trash.',
             ),
             accept: t('删除', 'Delete'),
             danger: true,
@@ -526,6 +719,9 @@ export function useItems({
   )
   return {
     favorites,
+    undoAction,
+    recover,
+    rename,
     move,
     fileLink,
     share,
@@ -538,7 +734,12 @@ export function useItems({
     decorate,
     open,
     edit,
-    close: () => show(undefined),
-    viewing: !!current,
+    close: () => {
+      show(undefined)
+      recover(undefined)
+      editShare(undefined)
+      rename(undefined)
+    },
+    viewing: !!current || !!editingShare || !!recovery || !!renaming || !!trash,
   }
 }

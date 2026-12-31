@@ -119,13 +119,13 @@ func zipFile(z *zip.Writer, root *os.Root, file, name string, modified time.Time
 	if err != nil {
 		return err
 	}
-	if !st.Mode().IsRegular() {
+	if !st.Mode().IsRegular() || !st.ModTime().Equal(modified) {
 		return fs.ErrInvalid
 	}
 	dst, err := z.CreateHeader(&zip.FileHeader{Name: name, Modified: modified, Method: zip.Store})
 	if err != nil {
 		return err
 	}
-	_, err = io.CopyN(dst, f, st.Size())
+	_, err = io.CopyN(dst, readSnapshot(f, st), st.Size())
 	return err
 }

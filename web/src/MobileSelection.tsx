@@ -43,6 +43,7 @@ export function MobileSelection<T extends FileItem>({
   copy,
   cut,
   transfer,
+  allowTransfer,
   remove,
   done,
 }: {
@@ -51,6 +52,7 @@ export function MobileSelection<T extends FileItem>({
   download: (items: T[]) => void
   copy: (items: T[]) => void
   cut?: (items: T[]) => boolean
+  allowTransfer?: boolean
   transfer: (items: T[]) => void
   remove?: (items: T[]) => void
   done: () => void
@@ -75,7 +77,12 @@ export function MobileSelection<T extends FileItem>({
       },
     },
     { icon: Scissors, label: t('剪切', 'Cut'), disabled: !cut, run: () => cut?.(items) && done() },
-    { icon: Send, label: t('传输', 'Transfer'), disabled: !onlyFiles, run: () => transfer(items) },
+    {
+      icon: Send,
+      label: t('传输', 'Transfer'),
+      disabled: !(allowTransfer ?? onlyFiles),
+      run: () => transfer(items),
+    },
     { icon: Trash2, label: t('删除', 'Delete'), disabled: !remove, run: () => remove?.(items) },
   ]
   return (

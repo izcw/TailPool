@@ -54,6 +54,80 @@ func versionForID(id string) string {
 	return hex.EncodeToString(hash[:16])
 }
 
+type shareChange struct {
+	Name         string `json:"name"`
+	Role         string `json:"role"`
+	PreviousName string `json:"previousName"`
+	PreviousRole string `json:"previousRole"`
+}
+
+func (f savedFolder) role() string {
+	if f.Edit {
+		return "edit"
+	}
+	if f.Upload {
+		return "upload"
+	}
+	return "read"
+}
+
+func (m *manager) editShare(w http.ResponseWriter, r *http.Request, s *sharedServer, peer string) {
+	if r.Method != http.MethodPost {
+		problem(w, 405, "请求方式无效。")
+		return
+	}
+	var change shareChange
+	if !bodyJSON(w, r, &change) {
+		return
+	}
+	id := r.URL.Query().Get("share")
+	m.mu.Lock()
+	status, err := m.changeShareLocked(id, change, s, peer)
+	m.mu.Unlock()
+	if err != nil {
+		problem(w, status, err.Error())
+		return
+	}
+	respond(w, 200, fields{"ok": true})
+}
+
+func (m *manager) changeShareLocked(id string, c shareChange, s *sharedServer, peer string) (int, error) {
+	// Recheck after reading the request: the share or device policy may
+	// have changed. Never let a remote device grant itself write access.
+	if m.closed || s != nil && (!s.live() || peer == "" || m.cfg.Access[peer] != "" || s.shares.find(id) == nil) {
+		return 403, errors.New("此设备无法编辑该共享。")
+	}
+	i := m.cfg.folder(id)
+	if i < 0 {
+		return 404, errors.New("共享已移除，请刷新。")
+	}
+	f := m.cfg.Folders[i]
+	if c.PreviousName != f.Name || c.PreviousRole != f.role() {
+		return 409, errors.New("共享设置已更改，请重新打开编辑。")
+	}
+	if c.Role != "read" && c.Role != "upload" && c.Role != "edit" {
+		return 400, errors.New("共享权限无效。")
+	}
+	upload, edit := c.Role != "read", c.Role == "edit"
+	if s != nil && (upload && !f.Upload || edit && !f.Edit) {
+		return 403, errors.New("请在共享电脑上提升权限。")
+	}
+	if c.Name != f.Name {
+		if !validAlias(c.Name) || !component(c.Name) {
+			return 400, errors.New("请输入有效的共享名称，最多 40 个字符。")
+		}
+		for _, other := range m.cfg.Folders {
+			if other.ID != id && strings.EqualFold(c.Name, other.Name) {
+				return 409, errors.New("此共享名称已被使用。")
+			}
+		}
+	}
+	if err := m.updateShareLocked(i, c.Name, upload, edit); err != nil {
+		return 409, err
+	}
+	return 200, nil
+}
+
 func (m *manager) shareFolder(w http.ResponseWriter, r *http.Request, s *sharedServer) {
 	if r.Method == "POST" {
 		var input shareChoice

@@ -295,14 +295,23 @@ function exampleSequence(sample: Sample): Sample[] {
   }))
 }
 
+// Monitors unmount while browsing. Keep a bounded, per-device copy so the
+// first frame on return has data even before the history request completes.
+const recentSamples = new Map<string, { list: Sample[]; when: number }>()
+function recentFor(base?: string) {
+  const entry = base && recentSamples.get(base)
+  return entry && Date.now() - entry.when < historyMs ? entry.list : []
+}
+
 function Metrics({ base, demo, close }: { base?: string; demo?: Sample; close?: () => void }) {
   const t = useT()
-  const [samples, set] = useState<Sample[]>(() => (demo ? exampleSequence(demo) : []))
+  const [samples, set] = useState<Sample[]>(() => (demo ? exampleSequence(demo) : recentFor(base)))
   const [error, fail] = useState<'offline' | 'version'>()
   const [attempt, retry] = useState(0)
   const current = samples.at(-1)
   useEffect(() => {
     if (!base) return
+    let hydrate = true
     let timer = 0
     let controller: AbortController | undefined
     const pause = () => {
@@ -311,27 +320,38 @@ function Metrics({ base, demo, close }: { base?: string; demo?: Sample; close?: 
       controller = undefined
     }
     async function pull() {
-      if (document.hidden || controller) return
+      if (!base || document.hidden || controller) return
       const ctrl = (controller = new AbortController())
       const deadline = window.setTimeout(() => ctrl.abort(), 7000)
       let next = 1000
       try {
-        const sample = await request<Sample>(base + 'resources', undefined, ctrl.signal)
+        const { history, ...sample } = await request<Sample & { history?: Sample[] }>(
+          base + 'resources?history=' + (hydrate ? '1' : '0'),
+          undefined,
+          ctrl.signal,
+        )
         if (controller !== ctrl) return
         if (!Number.isFinite(sample.at)) throw new Error('Invalid sample')
         fail(undefined)
-        set((previous) => {
-          const last = previous.at(-1)
-          if (last?.at === sample.at) return previous
-          if (!sample.network || (last && (sample.at <= last.at || sample.at - last.at > 15000)))
-            return [sample]
-          return [...previous.filter((s) => s.at >= sample.at - historyMs).slice(-60), sample]
-        })
+        const prior = Array.isArray(history) ? history : recentFor(base)
+        const list = [
+          ...prior.filter((s) => s.at < sample.at && s.at >= sample.at - historyMs).slice(-60),
+          sample,
+        ]
+        recentSamples.delete(base)
+        if (recentSamples.size >= 12) recentSamples.delete(recentSamples.keys().next().value!)
+        recentSamples.set(base, { list, when: Date.now() })
+        set(list)
+        hydrate = false
         if (!attempt && sample.cpu == null && sample.network == null) next = 1300
       } catch (e) {
         if (controller !== ctrl) return
-        set([])
+        hydrate = true
         const old = e instanceof ApiError && (e.status === 404 || e.status === 405)
+        if (e instanceof ApiError && [401, 403, 404, 405].includes(e.status)) {
+          recentSamples.delete(base)
+          set([])
+        }
         fail(old ? 'version' : 'offline')
         next = old ? 60000 : 9000
       } finally {
@@ -343,6 +363,7 @@ function Metrics({ base, demo, close }: { base?: string; demo?: Sample; close?: 
       }
     }
     function resume() {
+      hydrate = true
       pause()
       if (!document.hidden) void pull()
     }
@@ -367,7 +388,7 @@ function Metrics({ base, demo, close }: { base?: string; demo?: Sample; close?: 
           ? t('示例数据', 'Sample data')
           : current
             ? new Date(current.at).toTimeString().slice(0, 8)
-            : '—'
+            : t('正在读取…', 'Loading…')
   const stamp = <span className={'monitor-status' + (demo || error ? ' notice' : '')}>{status}</span>
   return (
     <section

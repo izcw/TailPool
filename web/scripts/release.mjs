@@ -6,7 +6,8 @@ import { strToU8 } from 'fflate'
 
 export const root = resolve('../service')
 export const out = join(root, 'release')
-export const version = process.env.TAILPOOL_VERSION ?? JSON.parse(readFileSync('package.json', 'utf8')).version
+export const version =
+  process.env.TAILPOOL_VERSION ?? JSON.parse(readFileSync('package.json', 'utf8')).version
 export const go = (args, options = {}) =>
   execFileSync('go', args, { cwd: root, encoding: 'utf8', ...options })
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -27,6 +28,7 @@ const mods = ['windows', 'darwin', 'linux']
       [
         'list',
         '-deps',
+        '-buildvcs=false',
         '-tags=nodynamic',
         '-f',
         '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}',
@@ -47,7 +49,7 @@ export const guide = text(root, 'START-HERE.txt').replace(/^TailPool [0-9.]+/, '
 export const manual = strToU8('\ufeff' + guide.replace(/\r?\n/g, '\r\n'))
 mkdirSync(out, { recursive: true })
 export function compile(GOOS, GOARCH, file) {
-  const flags = '-s -w' + (GOOS === 'windows' ? ' -H=windowsgui' : '')
+  const flags = '-s -w -X main.releaseVersion=' + version + (GOOS === 'windows' ? ' -H=windowsgui' : '')
   go(['build', '-tags=nodynamic', '-trimpath', '-buildvcs=false', '-ldflags=' + flags, '-o', file, '.'], {
     env: { ...process.env, GOOS, GOARCH, CGO_ENABLED: '0' },
     stdio: 'inherit',

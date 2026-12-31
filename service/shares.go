@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -71,6 +72,9 @@ func openShares(request []selection) (library, error) {
 		if err != nil || !localVolume(full) || filepath.Dir(full) == full {
 			return fail("无法确定本地文件夹位置。")
 		}
+		if home, e := os.UserHomeDir(); e == nil && strings.EqualFold(full, filepath.Clean(home)) {
+			return fail("请选择用户目录内的具体文件夹。")
+		}
 		for _, s := range out {
 			if overlaps(s.source, full) {
 				return fail("共享文件夹不能重复或互相包含。")
@@ -81,9 +85,9 @@ func openShares(request []selection) (library, error) {
 			return fail("没有权限打开所选文件夹。")
 		}
 		for _, part := range strings.Split(filepath.ToSlash(full), "/") {
-			if strings.EqualFold(part, recoveryFolder) {
+			if privateComponent(part) || strings.EqualFold(part, recoveryFolder) {
 				_ = root.Close()
-				return fail("不能共享恢复目录。")
+				return fail("不能共享受保护的目录。")
 			}
 		}
 		base := filepath.Base(dir)
@@ -113,8 +117,8 @@ func openShares(request []selection) (library, error) {
 }
 
 func component(s string) bool {
-	if strings.EqualFold(s, recoveryFolder) || s == "" || s == "." || s == ".." || !utf8.ValidString(s) || strings.ContainsAny(s, "\\/:*?\"<>|") ||
-		strings.HasSuffix(s, " ") || strings.HasSuffix(s, ".") || len(utf16.Encode([]rune(s))) > 255 {
+	if privateComponent(s) || stagingName(s) || strings.EqualFold(s, recoveryFolder) || s == "" || s == "." || s == ".." || !utf8.ValidString(s) || strings.ContainsAny(s, "\\/:*?\"<>|") ||
+		strings.HasSuffix(s, " ") || strings.HasSuffix(s, ".") || len(s) > 255 && len(utf16.Encode([]rune(s))) > 255 {
 		return false
 	}
 	for _, r := range s {
@@ -123,11 +127,11 @@ func component(s string) bool {
 		}
 	}
 	stem, _, _ := strings.Cut(s, ".")
-	switch strings.ToUpper(strings.TrimRight(stem, " ")) {
+	stem = strings.ToUpper(strings.TrimRight(stem, " "))
+	switch stem {
 	case "CON", "NUL", "PRN", "AUX", "CLOCK$", "CONIN$", "CONOUT$":
 		return false
 	}
-	stem = strings.ToUpper(strings.TrimRight(stem, " "))
 	if strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT") {
 		if utf8.RuneCountInString(stem) == 4 && strings.Contains("0123456789¹²³", stem[3:]) {
 			return false
@@ -184,11 +188,13 @@ func fileProblem(w http.ResponseWriter, err error) {
 }
 
 type row struct {
-	Live    bool   `json:"live,omitempty"`
-	Name    string `json:"name"`
-	Folder  bool   `json:"folder"`
-	Changed int64  `json:"changed"`
-	Size    int64  `json:"size"`
+	Revision string `json:"revision,omitempty"`
+	sortName string // lowercased once for filtering and all comparisons, never serialized
+	Live     bool   `json:"live,omitempty"`
+	Name     string `json:"name"`
+	Folder   bool   `json:"folder"`
+	Changed  int64  `json:"changed"`
+	Size     int64  `json:"size"`
 }
 
 func (s *share) list(w http.ResponseWriter, r *http.Request) {
@@ -205,6 +211,13 @@ func (s *share) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dir.Close()
+	if rev := q.Get("folderVersion"); rev != "" {
+		st, err := dir.Stat()
+		if err != nil || rev == "unavailable" || pathRevision(s.dir, name, itemRevision(st)) != rev {
+			problem(w, 409, "源文件夹已变化，请刷新后重试。")
+			return
+		}
+	}
 	query := strings.ToLower(q.Get("q"))
 	start, _ := strconv.Atoi(q.Get("offset"))
 	order := q.Get("sort")
@@ -227,7 +240,7 @@ func (s *share) list(w http.ResponseWriter, r *http.Request) {
 			}
 			return 1
 		}
-		c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		c := strings.Compare(a.sortName, b.sortName)
 		if c != 0 {
 			return c
 		}
@@ -236,14 +249,35 @@ func (s *share) list(w http.ResponseWriter, r *http.Request) {
 	// Folder artwork needs only the first three direct files in the same
 	// order as the full listing. Never walk subdirectories or open a file.
 	peek := q.Get("peek") == "1"
+	key := ""
+	if !peek {
+		key = pageKey(dir, s.ID, query, order)
+		if token := q.Get("snapshot"); token != "" && q.Get("locate") == "" {
+			if cached := findPage(key, token); cached != nil && s.page(w, name, cached, start, token, true, "", "") {
+				return
+			}
+		}
+	}
+	stamp := ""
+	if !peek {
+		if st, e := dir.Stat(); e == nil {
+			stamp = itemRevision(st)
+		}
+	}
+	scanned := 0
 	rows := make([]row, 0, 128)
 	for {
 		batch, err := dir.ReadDir(512)
+		scanned += len(batch)
 		if ctxErr := r.Context().Err(); ctxErr != nil {
 			return
 		}
 		for _, e := range batch {
-			if (peek && e.IsDir()) || !component(e.Name()) || !strings.Contains(strings.ToLower(e.Name()), query) {
+			if (peek && e.IsDir()) || !component(e.Name()) {
+				continue
+			}
+			key := strings.ToLower(e.Name())
+			if !strings.Contains(key, query) {
 				continue
 			}
 			info, err := e.Info()
@@ -254,7 +288,7 @@ func (s *share) list(w http.ResponseWriter, r *http.Request) {
 				problem(w, 413, "目录太大，请按名称搜索。")
 				return
 			}
-			item := row{Name: e.Name(), Folder: info.IsDir(), Changed: info.ModTime().UnixMilli(), Size: info.Size()}
+			item := row{Revision: itemRevision(info), sortName: key, Name: e.Name(), Folder: info.IsDir(), Changed: info.ModTime().UnixMilli(), Size: info.Size()}
 			if peek {
 				if !item.Folder {
 					if i, _ := slices.BinarySearchFunc(rows, item, compare); i < 3 {
@@ -285,10 +319,20 @@ func (s *share) list(w http.ResponseWriter, r *http.Request) {
 			start = (pos / pageSize) * pageSize
 		}
 	}
-	start = max(0, min(len(rows), start))
-	end := min(len(rows), start+pageSize)
-	markLivePhotos(rows, rows[start:end])
-	respond(w, 200, map[string]any{"items": rows[start:end], "total": len(rows), "offset": end, "start": start})
+	markLivePhotos(rows, rows)
+	token := ""
+	if len(rows) > pageSize && key == pageKey(dir, s.ID, query, order) {
+		token = rememberPage(key, rows)
+	}
+	baseline := ""
+	if query == "" && q.Get("watch") == "1" && stamp != "" {
+		if scanned > 256 {
+			baseline = watchStamp(stamp, nil)
+		} else {
+			baseline = watchStamp(stamp, rows)
+		}
+	}
+	s.page(w, name, rows, start, token, false, stamp, baseline)
 }
 
 var media = map[string]string{
@@ -331,7 +375,7 @@ func (s *share) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	typ := media[strings.ToLower(filepath.Ext(name))]
-	// Loopback can use a ready viewing copy without waiting for a new
+	// Clients can use a ready viewing copy without waiting for a new
 	// decode. A cache miss streams the original to the native JPEG decoder.
 	if typ == "image/jpeg" && q.Get("fit") == "1" && q.Get("download") != "1" {
 		if id, err := directoryID(f); err == nil && id != "" {
@@ -350,6 +394,17 @@ func (s *share) file(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Content-Type", typ)
 	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filepath.Base(name)}))
+	if textFile(name) && info.Size() <= textLimit && q.Get("download") != "1" {
+		data, readErr := io.ReadAll(io.LimitReader(f, textLimit+1))
+		now, statErr := f.Stat()
+		if readErr != nil || statErr != nil || int64(len(data)) != info.Size() || itemRevision(now) != itemRevision(info) {
+			problem(w, 409, "文件发生变化，请刷新。")
+			return
+		}
+		h.Set("ETag", editTag(info, data))
+		http.ServeContent(w, r, filepath.Base(name), info.ModTime(), bytes.NewReader(data))
+		return
+	}
 	h.Set("ETag", tag(info))
 	// ServeContent streams files and implements HTTP byte ranges for iOS media.
 	http.ServeContent(w, r, filepath.Base(name), info.ModTime(), f)
@@ -408,14 +463,23 @@ func (s *share) create(w http.ResponseWriter, r *http.Request, op string) {
 			}
 			mode = os.O_RDWR
 		}
-		// Exclusive creation never truncates existing data, including concurrent
-		// writes, Windows case variants and short-name aliases.
-		file, err := root.OpenFile(name, os.O_CREATE|mode|os.O_EXCL, 0600)
+		if _, e := root.Lstat(name); e == nil {
+			fileProblem(w, fs.ErrExist)
+			return
+		} else if !errors.Is(e, fs.ErrNotExist) {
+			fileProblem(w, e)
+			return
+		}
+		if !enoughSpace(w, root, r.ContentLength) {
+			return
+		}
+		pending, err := startFile(root, mode)
 		if err != nil {
 			fileProblem(w, err)
 			return
 		}
-		original, _ := file.Stat()
+		defer pending.discard()
+		file := pending.file
 		var n int64
 		src := http.MaxBytesReader(w, r.Body, r.ContentLength)
 		if op == "upload-live" {
@@ -423,22 +487,17 @@ func (s *share) create(w http.ResponseWriter, r *http.Request, op string) {
 		} else {
 			n, err = io.Copy(file, src)
 		}
-		if err == nil {
-			err = file.Sync()
-		}
-		fileID, _ = directoryID(file)
-		if closeErr := file.Close(); err == nil {
-			err = closeErr
-		}
-		if err != nil || n != r.ContentLength {
-			if current, statErr := root.Lstat(name); statErr == nil && original != nil && os.SameFile(original, current) {
-				_ = root.Remove(name)
-			}
+		if err != nil || n != r.ContentLength || r.Context().Err() != nil || !stillDestination(s.dir, dir, root) {
 			if errors.Is(err, errLiveUpload) {
 				problem(w, 400, "实况照片的图片或动态片段无效。")
 				return
 			}
 			problem(w, 409, "未完整上传，请检查连接和剩余磁盘空间。")
+			return
+		}
+		fileID, _ = directoryID(file)
+		if _, err = pending.publish(r.Context(), name, false); err != nil {
+			fileProblem(w, err)
 			return
 		}
 	}

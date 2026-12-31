@@ -372,18 +372,23 @@
 }
 /* Some compositors ignore backdrop-filter on the native dialog backdrop.
    Blur only the real page surfaces. The top-layer dialog remains sharp. */
-:is(.preview-sheet, .sharing-sheet)::backdrop {
+:is(.preview-sheet, .sharing-sheet, .restore-sheet)::backdrop {
   background: light-dark(rgb(104 113 133 / 16%), rgb(5 7 14 / 37%));
   -webkit-backdrop-filter: blur(14px) saturate(1.25);
   backdrop-filter: blur(14px) saturate(1.25);
 }
 @supports selector(:has(*)) {
   /* Settings sit beside the drive, while the folder picker is inside it. */
-  .live-drive:has(~ .sharing-sheet[open]),
-  .app:has(:is(.preview-sheet, .sharing-sheet)[open]:not(.maximized)) > :is(.side, .workspace, .mobile-tabs) {
+  .live-drive:has(~ :is(.sharing-sheet, .new-share)[open]),
+  .app:has(:is(.preview-sheet, .sharing-sheet, .restore-sheet)[open]:not(.maximized))
+    > :is(.side, .workspace, .mobile-tabs) {
     filter: blur(10px) saturate(1.3);
   }
-  :is(.preview-sheet, .sharing-sheet)::backdrop {
+  /* The trash viewer is portalled to body above the still-open dialog. */
+  body:has(> .preview-sheet[open]:not(.maximized)) .restore-sheet[open] {
+    filter: blur(10px) saturate(1.3);
+  }
+  :is(.preview-sheet, .sharing-sheet, .restore-sheet)::backdrop {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -628,7 +633,6 @@
   overscroll-behavior: contain;
   display: flex;
   align-items: flex-start;
-  scrollbar-width: thin;
 }
 .pdf-page canvas {
   flex: none;
@@ -708,6 +712,9 @@
   color: #fff;
   background: #c7c8ce;
 }
+.swipe-action.edit > span {
+  background: var(--accent);
+}
 .swipe-action.favorite > span {
   background: #ffa112;
 }
@@ -759,16 +766,16 @@
 }
 
 /* The name field and Save must fit together even above a tall IME. */
-.sheet:has(.name-form, .share-confirm, .paste-path, .preview-share) input {
+.sheet:has(.name-form, .share-confirm, .preview-share) input {
   font-size: 16px;
 }
-.sheet[data-keyboard]:has(.name-form, .share-confirm, .paste-path, .preview-share) {
+.sheet[data-keyboard]:has(.name-form, .share-confirm, .preview-share) {
   top: var(--keyboard-top);
   bottom: var(--keyboard-bottom);
   max-height: calc(var(--keyboard-height) - 6px);
   animation: none;
 }
-.sheet[data-keyboard]:has(.name-form, .share-confirm, .paste-path, .preview-share) .sheet-inner {
+.sheet[data-keyboard]:has(.name-form, .share-confirm, .preview-share) .sheet-inner {
   max-height: calc(var(--keyboard-height) - 8px);
   padding-bottom: 0;
 }

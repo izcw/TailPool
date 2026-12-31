@@ -197,20 +197,19 @@ export default function Reader({
     show(undefined)
     fail(false)
     // Briefly defer inspector work when stepping through a list of documents.
-    const timer = setTimeout(
-      () => {
-        readPreview(item, compact, signal)
-          .then((result) => {
-            if (signal.aborted) return
-            setBook(result)
-            if (result.details) onStats?.(result.details)
-          })
-          .catch(() => {
-            if (!signal.aborted) fail(true)
-          })
-      },
-      compact ? 110 : 0,
-    )
+    const read = () => {
+      readPreview(item, compact, signal)
+        .then((result) => {
+          if (signal.aborted) return
+          setBook(result)
+          if (result.details) onStats?.(result.details)
+        })
+        .catch(() => {
+          if (!signal.aborted) fail(true)
+        })
+    }
+    const timer = compact ? window.setTimeout(read, 110) : undefined
+    if (!compact) read()
     return () => {
       clearTimeout(timer)
       ctrl.abort()

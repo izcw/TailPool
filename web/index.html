@@ -12,9 +12,50 @@
     <link rel="apple-touch-icon" href="/touch.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>TailPool</title>
+    <style>
+      .tp-launch {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        font:
+          14px system-ui,
+          sans-serif;
+        background: #f5f5f7;
+        color: #555b69;
+      }
+      .tp-launch span {
+        width: 18px;
+        height: 18px;
+        border: 2px solid #5087c834;
+        border-top-color: #1675da;
+        border-radius: 50%;
+        animation: tp-spin 0.75s linear infinite;
+      }
+      @keyframes tp-spin {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        .tp-launch {
+          background: #17171a;
+          color: #dbdce1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tp-launch span {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div role="status" class="tp-launch"><span aria-hidden="true"></span>正在加载 TailPool…</div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

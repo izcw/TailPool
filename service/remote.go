@@ -23,6 +23,7 @@ type verifiedSocket struct {
 	until    time.Time
 }
 type sharedServer struct {
+	uploads               partRegistry
 	board                 clipBoard
 	m                     *manager
 	device                device
@@ -85,6 +86,7 @@ type transfer struct {
 // its connection also unblocks stalled request bodies and large downloads.
 func (s *sharedServer) interrupt(folder, peer string, writeOnly bool) {
 	interrupt(s.transfers, folder, peer, writeOnly)
+	s.uploads.revoke(folder, peer)
 }
 func (s *sharedServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/manage" {
@@ -106,14 +108,28 @@ func (s *sharedServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	read := r.Method == "GET" || r.Method == "HEAD"
+	rule := s.m.cfg.Access[peer]
+	op := strings.TrimPrefix(r.URL.Path, "/api/")
+	var record func()
+	w, record = s.m.observe(w, r, peer, op)
+	defer record()
+	if !permitted(rule, op, read) || (rule != "" && r.URL.Query().Has("backup")) {
+		s.m.mu.Unlock()
+		problem(w, 403, "本设备没有此操作的权限。")
+		return
+	}
 	switch {
+	case r.URL.Path == "/api/edit-share":
+		s.m.mu.Unlock()
+		s.m.editShare(w, r, s, peer)
+		return
 	case r.URL.Path == "/api/share-folder":
 		s.m.mu.Unlock()
 		s.m.shareFolder(w, r, s)
 		return
 	case r.URL.Path == "/api/resources" && read:
 		s.m.mu.Unlock()
-		respond(w, 200, s.m.resources.current())
+		respond(w, 200, s.m.resources.report(r.URL.Query().Get("history")))
 		return
 	case r.URL.Path == "/api/wallpaper" && read:
 		s.m.mu.Unlock()
@@ -122,13 +138,18 @@ func (s *sharedServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/device" && read:
 		roots := make([]shareInfo, 0, len(s.shares))
 		for _, share := range s.shares {
-			roots = append(roots, share.shareInfo)
+			info := share.shareInfo
+			if rule != "" {
+				info.Edit = false
+				info.Upload = info.Upload && rule == "upload"
+			}
+			roots = append(roots, info)
 		}
 		host := s.device
 		host.Alias = s.m.cfg.Alias
-		first := len(roots) == 0 && s.m.cfg.firstShareReady()
+		first := rule == "" && len(roots) == 0 && s.m.cfg.firstShareReady()
 		s.m.mu.Unlock()
-		respond(w, 200, map[string]any{"device": host, "shares": roots, "liveUpload": true, "firstShareReady": first})
+		respond(w, 200, map[string]any{"device": host, "shares": roots, "restricted": rule != "", "editShare": rule == "", "liveUpload": true, "partUpload": true, "recovery": true, "firstShareReady": first})
 		return
 	case r.URL.Path == "/api/clip-file":
 		s.m.mu.Unlock()
@@ -147,7 +168,7 @@ func (s *sharedServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.m.showDevices(w, r, s)
 		return
 	}
-	op := strings.TrimPrefix(r.URL.Path, "/api/")
+
 	var roots library
 	var share share
 	if op == "destination" || op == "sent-states" {
@@ -193,6 +214,10 @@ func (s *sharedServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "destination" || op == "sent-states" {
 		s.m.destination(w, r, s, op)
+		return
+	}
+	if op == "upload-part" {
+		s.uploads.handle(w, r, share, peer, checkpointDir(s.m.file), fmt.Sprint(s.device.Owner, "/", s.device.ID))
 		return
 	}
 	s.m.serveFiles(w, r, op, share, roots, s)

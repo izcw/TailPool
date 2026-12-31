@@ -71,8 +71,11 @@ export function Viewer<T extends FileItem>({
     info || doc?.editing ? undefined : overlay ? (photo ? 'image' : 'video') : fileView ? 'file' : undefined,
   )
   const handoff = useRef<Handoff | null>(null)
-  const images = framed ? visible.filter((v) => isImage(v) || (!(photo && narrow) && isVideo(v))) : []
-  const index = images.findIndex((v) => v.id === item.id)
+  const images = useMemo(
+    () => (framed ? visible.filter((v) => isImage(v) || (!(photo && narrow) && isVideo(v))) : []),
+    [visible, framed, photo, narrow],
+  )
+  const index = useMemo(() => images.findIndex((v) => v.id === item.id), [images, item.id])
   function step(by: number) {
     const next = images[index + by]
     if (index >= 0 && next) navigate(next)

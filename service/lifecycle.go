@@ -17,6 +17,8 @@ const defaultPort = 8787
 // One lock serializes changes to the saved preferences, listener, connections
 // and folder list. No network transfer or Tailscale query holds this lock.
 type manager struct {
+	audit            activity
+	uploads          partRegistry
 	defaultDownloads string
 	downloads        []savedDownload
 	reveal           func(string) error
@@ -119,6 +121,9 @@ func (m *manager) check(ctx context.Context) {
 		return
 	}
 	if err != nil {
+		if m.sharing != nil {
+			m.sharing.remote.uploads.park()
+		}
 		m.suspendLocked("正在等待 Tailscale 恢复连接。")
 		return
 	}
@@ -132,6 +137,7 @@ func (m *manager) check(ctx context.Context) {
 			m.checkFoldersLocked(a.remote)
 			return
 		}
+		a.remote.uploads.park()
 		m.suspendLocked("正在更新访问地址。")
 	}
 	if err = m.activateLocked(dev, m.cfg.Port); err != nil {
@@ -159,12 +165,18 @@ func (m *manager) checkFoldersLocked(s *sharedServer) {
 }
 func (m *manager) maintain(ctx context.Context) {
 	m.check(ctx)
+	tidy := func() { m.mu.Lock(); cfg := m.cfg.clone(); m.mu.Unlock(); cleanupParts(m.file, cfg, "", "") }
+	tidy()
+	hourly := time.NewTicker(time.Hour)
+	defer hourly.Stop()
 	ticker := time.NewTicker(12 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-hourly.C:
+			tidy()
 		case <-ticker.C:
 			m.check(ctx)
 		}
@@ -185,6 +197,10 @@ func (m *manager) shutdown() {
 	defer m.mu.Unlock()
 	m.closed = true
 	interrupt(m.localJobs, "", "", false)
+	m.uploads.park()
+	if m.sharing != nil {
+		m.sharing.remote.uploads.park()
+	}
 	m.suspendLocked("")
 }
 func (m *manager) stop() error {
@@ -211,6 +227,7 @@ func (m *manager) remove(id string) error {
 	if i < 0 {
 		return errors.New("找不到这条共享记录，请刷新。")
 	}
+	previous := m.cfg.clone()
 	next.Folders = slices.Delete(next.Folders, i, i+1)
 	a := m.sharing
 	if len(next.Folders) == 0 || (a != nil && len(a.remote.shares) == 1 && a.remote.shares[0].ID == id) {
@@ -222,6 +239,8 @@ func (m *manager) remove(id string) error {
 		return errors.New(m.notice)
 	}
 	interrupt(m.localJobs, id, "local", false)
+	m.uploads.revoke(id, "")
+	defer cleanupParts(m.file, previous, id, "")
 	if !next.Running {
 		m.suspendLocked("")
 		return nil
@@ -239,11 +258,19 @@ func (m *manager) remove(id string) error {
 func (m *manager) permission(id string, upload, edit bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	next := m.cfg.clone()
-	i := next.folder(id)
+	i := m.cfg.folder(id)
 	if i < 0 {
 		return errors.New("找不到这条共享记录，请刷新。")
 	}
+	return m.updateShareLocked(i, m.cfg.Folders[i].Name, upload, edit)
+}
+
+// Persist the label and access together before updating open handles. The
+// root, stable id, recovery directory and existing links are unchanged.
+func (m *manager) updateShareLocked(i int, name string, upload, edit bool) error {
+	next := m.cfg.clone()
+	id := next.Folders[i].ID
+	next.Folders[i].Name = name
 	upload = upload || edit
 	downgrade := (next.Folders[i].Upload && !upload) || (next.Folders[i].Edit && !edit)
 	next.Folders[i].Upload = upload
@@ -253,9 +280,12 @@ func (m *manager) permission(id string, upload, edit bool) error {
 	}
 	if downgrade {
 		interrupt(m.localJobs, id, "local", true)
+		m.uploads.revoke(id, "")
+		defer cleanupParts(m.file, next, id, "")
 	}
 	if a := m.sharing; a != nil {
 		if root := a.remote.shares.find(id); root != nil {
+			root.Name = name
 			root.Upload = upload
 			root.Edit = edit
 			if downgrade {

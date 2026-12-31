@@ -484,6 +484,7 @@ async function deviceOrderAndMedia({ desk, page, shot }) {
     '收藏',
     '分享',
     '传输',
+    '重命名',
     '删除',
   ])
   await expect(menu).toHaveAttribute('aria-orientation', 'vertical')
@@ -542,7 +543,18 @@ async function sharedFolders({ desk, page, shot }) {
   await expect(btn(dialog(page), 'C:')).toBeVisible()
   await expect(btn(dialog(page), 'D:')).toBeVisible()
   await shot(page, 'shared-drives')
+  const size = () => dialog(page).evaluate((el) => [el.offsetWidth, el.offsetHeight])
+  const fixed = await size()
+  const centered = await dialog(page).evaluate(
+    (el) =>
+      Math.abs(el.offsetLeft * 2 + el.offsetWidth - window.innerWidth) < 2 &&
+      Math.abs(el.offsetTop * 2 + el.offsetHeight - window.innerHeight) < 2,
+  )
+  expect(centered).toBeTruthy()
   await btn(dialog(page), 'C:').tap()
+  await expect(btn(dialog(page), 'Users')).toBeVisible()
+  expect(await size()).toEqual(fixed)
+  if (process.env.TP_FOLDER) await page.screenshot({ path: process.env.TP_FOLDER, animations: 'disabled' })
   await btn(dialog(page), 'Users').tap()
   await expect(btn(dialog(page), 'Studio')).toBeVisible()
   await btn(dialog(page), '返回上一级').tap()
@@ -576,6 +588,7 @@ async function sharedFolders({ desk, page, shot }) {
   await btn(dialog(page), '新建文件夹').tap()
   const field = dialog(page).getByRole('textbox', { name: '文件夹名称' })
   await field.fill('手机文稿')
+  expect(await size()).toEqual(fixed)
   await expect(dialog(page)).toContainText('读写')
   await expect(dialog(page)).toContainText('D:\\工作文档')
   await shot(page, 'shared-create')
@@ -604,7 +617,7 @@ async function sharedFolders({ desk, page, shot }) {
   await expect(btn(desk, '手机文稿')).toBeVisible({ timeout: 12000 })
   await expect(btn(desk, '归档')).toBeVisible()
   await open(desk, false)
-  await press(desk, '在本机选择文件夹')
+  await expect(btn(desk, '在本机选择文件夹')).toHaveCount(0)
   await expect(dialog(desk)).toContainText('手机收件箱')
   await press(desk, '共享此文件夹')
   await expect(btn(desk, '手机收件箱')).toBeVisible()
@@ -671,7 +684,7 @@ async function mobileSelection({ page, desk, shot }) {
   expect(rows).toHaveLength(4)
   for (let i = 1; i < rows.length; i++) expect(rows[i].top - rows[i - 1].bottom).toBeGreaterThanOrEqual(5)
   await shot(page, 'batch-spaced')
-  await expect(button('传输')).toBeDisabled()
+  await expect(button('传输')).toBeEnabled()
   await tap('取消全选')
   await count(0)
   const pointer = {
@@ -801,11 +814,13 @@ async function mobileLiveUpload({ desk, page, shot }) {
         !u.searchParams.has('download'),
     )
   const ordinaryUpload = async (files) => {
+    await expect(tab('回收站')).toBeVisible()
     await press(page, '更多')
     await expect(menu('上传实况照片')).toHaveCount(0)
     await expect(page.getByRole('menuitem')).toHaveText([
       '选择',
       '上传文件',
+      '上传整个文件夹',
       '新建文件',
       '新建文件夹',
       '排序方式',
@@ -1100,6 +1115,11 @@ for (const check of [
   folderGestures,
   cutAndPaste,
 ]) {
+  if (
+    process.env.TAILPOOL_WORKSPACE_ONLY &&
+    !process.env.TAILPOOL_WORKSPACE_ONLY.split(',').includes(check.name)
+  )
+    continue
   await withLibrary(check)
   console.log('PASS ' + check.name)
 }

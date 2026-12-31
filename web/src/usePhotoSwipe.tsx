@@ -12,9 +12,8 @@ export type PhotoNeighbors = {
 }
 
 export function listedPhoto(src: string) {
-  return Array.from(document.querySelectorAll<HTMLImageElement>('img[data-thumb]')).find(
-    (node) => node.dataset.thumb === src + '&thumb=1',
-  )
+  const thumb = CSS.escape(src + '&thumb=1')
+  return document.querySelector<HTMLImageElement>(`img[data-thumb="${thumb}"]`) ?? undefined
 }
 
 // Draw only the neighbour being revealed. On a remote device use the

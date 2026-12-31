@@ -144,8 +144,17 @@
 .narrow .device-cards .slide-contents {
   transition: transform 220ms ease;
 }
-.narrow .device-cards .slide-contents:has(.device-hit:active) {
+.narrow .device-cards .device-item:not(.swiped, [data-lifted]) .slide-contents:has(.device-hit:active) {
   transform: scale(0.968);
+}
+.narrow .devices .device-item:not([data-lifted]) {
+  overflow: clip;
+}
+.narrow .devices .swipe-actions {
+  right: 0;
+}
+.narrow .device-cards .slide-contents.dragging {
+  transition: none;
 }
 .narrow .device-cards .device-hit {
   flex-direction: column;
@@ -461,9 +470,16 @@
 }
 .narrow .device-lines .device-art {
   width: 56px;
+  flex: none;
 }
 .narrow .device-lines .two-lines {
   gap: 5px;
+  /* The icon slides off first. Keep the device name beside its actions. */
+  margin-inline-start: max(0px, calc(var(--swipe) - 64px));
+  transition: margin-inline-start 0.28s cubic-bezier(0.18, 0.84, 0.25, 1);
+}
+.narrow .device-lines .dragging .two-lines {
+  transition: none;
 }
 .narrow .device-lines .two-lines strong {
   font-size: 17px;

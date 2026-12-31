@@ -1,5 +1,6 @@
 import { build } from 'vite'
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 // The embedded shared server never serves mock devices or sample files.
@@ -17,6 +18,14 @@ await build({
     },
   ],
 })
+// Keep initial bundle compression off the first visitor's request path.
+const packed = resolve(outDir, '.gzip/assets')
+mkdirSync(packed, { recursive: true })
+for (const name of readdirSync(resolve(outDir, 'assets'))) {
+  if (!/^index-.*\.(js|css)$/.test(name)) continue
+  const source = readFileSync(resolve(outDir, 'assets', name))
+  writeFileSync(resolve(packed, name), gzipSync(source, { level: 9 }))
+}
 for (const name of [
   'brand.png',
   'icon.png',

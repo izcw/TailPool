@@ -1,12 +1,21 @@
+import { partBytes, sendParts } from './uploadParts'
 import { Modal, useT } from '../controls'
 import { ApiError, message, sendFile } from './api'
 import { pairPhoto, planPhotos } from '../livePhotoPair'
 
-export type Progress = { name: string; value?: number; download?: boolean; position?: string }
+export type Progress = {
+  name: string
+  value?: number
+  download?: boolean
+  position?: string
+  rate?: string
+  retrying?: boolean
+}
 export type UploadReport = {
   total: number
   completed: number
   cancelled: boolean
+  remainingFiles?: File[]
   failures: { name: string; reason: string }[]
 }
 
@@ -24,12 +33,13 @@ function fileSpecific(error: unknown) {
 
 export async function uploadFiles(
   base: string,
-  dest: { id: string; path: string },
+  dest: { id: string; path: string; partUpload?: boolean },
   files: File[],
   serverPairs: boolean,
   signal: AbortSignal,
   progress: (state: Progress) => void,
   recorded: (file: { name: string; size: number }, result: Awaited<ReturnType<typeof sendFile>>) => void,
+  wait?: () => Promise<void>,
 ) {
   if (files.length) progress({ name: files[0].name })
   const queue = await planPhotos(files, signal)
@@ -37,19 +47,40 @@ export async function uploadFiles(
   for (const [index, { file, movie, name }] of queue.entries()) {
     if (signal.aborted) break
     const position = queue.length === 1 ? undefined : `${index + 1} / ${queue.length}`
-    const update = (value: number) => progress({ name, position, value })
+    await wait?.()
+    const start = performance.now()
+    const update = (value: number, retrying = false) => {
+      const elapsed = (performance.now() - start) / 1000,
+        rate = (value * file.size) / elapsed
+      progress({
+        name,
+        position,
+        value,
+        retrying,
+        rate:
+          elapsed >= 1 && rate > 0 && !retrying
+            ? (rate / 1048576).toFixed(1) + ' MB/s · ' + Math.ceil(((1 - value) * file.size) / rate) + 's'
+            : undefined,
+      })
+    }
     update(0)
     let result, size
     try {
       // An older server can only accept a complete file on its upload route.
       const body = movie && !serverPairs ? await pairPhoto(file, movie, name, signal) : file
       const pair = movie && serverPairs ? { name, movie } : undefined
-      result = await sendFile(base, dest.id, dest.path, body, signal, update, pair)
+      result =
+        dest.partUpload && !pair && body.size > partBytes
+          ? await sendParts(base, dest.id, dest.path, body, signal, update, wait)
+          : await sendFile(base, dest.id, dest.path, body, signal, update, pair)
       size = result.size ?? body.size
     } catch (error) {
       if (signal.aborted) break
       report.failures.push({ name, reason: message(error) })
       if (fileSpecific(error)) continue
+      if (!(error instanceof ApiError) || [408, 429, 502, 503, 504, 507].includes(error.status)) {
+        report.remainingFiles = queue.slice(index).flatMap((v) => (v.movie ? [v.file, v.movie] : [v.file]))
+      }
       break
     }
     recorded({ name, size }, result)

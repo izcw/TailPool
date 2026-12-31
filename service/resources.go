@@ -78,26 +78,85 @@ func measure(prev, now counters) resources {
 	return r
 }
 
-// All open clients share a single sample per second. No background sampler
-// runs when there is no dashboard open. Never hold manager.mu for OS calls.
+// One sampler per machine. A short lease keeps the last minute continuous
+// during navigation, with no polling from hidden tabs or idle clients.
 type resourceSampler struct {
-	gpu  gpuCounter
-	mu   sync.Mutex
-	last counters
-	data resources
+	gpu        gpuCounter
+	gpuPending bool
+	lastGPU    *float64
+	mu         sync.Mutex
+	last       counters
+	data       resources
+	history    []resources
+	until      time.Time
+	timer      *time.Timer
 }
 
 func (s *resourceSampler) current() resources {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.sampleLocked()
+}
+
+func (s *resourceSampler) sampleLocked() resources {
 	if time.Since(s.last.at) >= time.Second {
 		next := readCounters()
 		next.at = time.Now()
 		s.data = measure(s.last, next)
-		s.data.GPU = s.gpu.read()
+		// Driver initialization (PDH on Windows, ioreg on macOS) can take
+		// seconds. Do not hold the sampling lock or block CPU, RAM and disk.
+		if !s.last.at.IsZero() && next.at.Sub(s.last.at) < 15*time.Second {
+			s.data.GPU = s.lastGPU
+		}
+		if !s.gpuPending {
+			s.gpuPending = true
+			go func() {
+				v := s.gpu.read()
+				s.mu.Lock()
+				s.lastGPU = v
+				s.gpuPending = false
+				s.mu.Unlock()
+			}()
+		}
 		s.last = next
+		s.history = append(s.history, s.data)
+		for len(s.history) > 61 || s.history[0].At < s.data.At-60000 {
+			s.history = s.history[1:]
+		}
 	}
 	return s.data
+}
+
+type resourceReport struct {
+	resources
+	History []resources `json:"history,omitempty"`
+}
+
+func (s *resourceSampler) report(history string) resourceReport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := resourceReport{resources: s.sampleLocked()}
+	if history == "1" || history == "0" {
+		s.until = time.Now().Add(time.Minute)
+		if s.timer == nil {
+			s.timer = time.AfterFunc(time.Second, s.tick)
+		}
+		if history == "1" {
+			out.History = append([]resources(nil), s.history...)
+		}
+	}
+	return out
+}
+
+func (s *resourceSampler) tick() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !time.Now().Before(s.until) {
+		s.timer = nil
+		return
+	}
+	s.sampleLocked()
+	s.timer.Reset(time.Second)
 }
 
 // Several drivers report one counter per physical engine rather than a

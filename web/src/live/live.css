@@ -346,7 +346,6 @@
 }
 .sharing-sheet .number-entry,
 .device-picker .number-entry,
-.sheet .paste-path input,
 .sheet .copy-address input {
   background: transparent;
   min-height: 0;
@@ -606,5 +605,24 @@
   }
   .wide .preferences .theme-options button {
     gap: 6px;
+  }
+}
+.send-progress > .two-lines {
+  flex: 1;
+  min-width: 0;
+}
+.send-progress > .two-lines strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  display: block;
+}
+.narrow .send-progress {
+  gap: 5px;
+  padding-inline: 10px;
+}
+@media (max-width: 380px) {
+  .narrow .send-progress > svg:first-child {
+    display: none;
   }
 }

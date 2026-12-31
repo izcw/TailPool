@@ -7,15 +7,25 @@ import { Modal, IconButton, useT } from '../controls'
 import { FolderArt } from '../Art'
 import { DeviceIcon } from './DeviceIcon'
 import { fileSize } from '../model'
-import { ApiError, request, sendTransfer, params, message, type Peer, type Roster, type Receipt } from './api'
-import type { LiveItem } from './Items'
+import {
+  ApiError,
+  request,
+  sendTransfer,
+  params,
+  message,
+  type Page,
+  type Peer,
+  type Roster,
+  type Receipt,
+} from './api'
+import { liveItem, type LiveItem } from './Items'
 import './transfer-sheet.css'
 
 type Root = { id: string; name: string }
 type Cursor = { peer?: Peer; root?: Root; parts: string[] }
 type FolderPage = { folders: string[]; next: number }
 type Listing = { peers?: Peer[]; roots?: Root[]; page?: FolderPage }
-type Progress = { index: number; loaded: number }
+type Progress = { index: number; loaded: number; item?: LiveItem }
 export type SentFile = { item: LiveItem; peer: Peer; root: Root; parts: string[]; receipt: Receipt }
 type Props = {
   items: LiveItem[]
@@ -37,12 +47,17 @@ export function TransferSheet({ items, base, close, sent, done }: Props) {
   const [progress, advance] = useState<Progress>()
   const [finished, finish] = useState(false)
   const sending = useRef<AbortController | undefined>(undefined)
+  const created = useRef(new Set<string>())
+  const completed = useRef(new Set<string>())
   const received = useRef(new Set<string>())
   const list = useRef<HTMLDivElement>(null)
   const title = peer ? peer.alias || peer.name : t('选择设备', 'Choose a device')
   const total = items.reduce((n, i) => n + (i.size || 0), 0)
   function visit(next: Cursor) {
     if (sending.current) return
+    created.current.clear()
+    completed.current.clear()
+    received.current.clear()
     load(true)
     fail('')
     show({})
@@ -127,29 +142,83 @@ export function TransferSheet({ items, base, close, sent, done }: Props) {
     fail('')
     let firstError = ''
     try {
-      for (const [index, item] of items.entries()) {
-        if (received.current.has(item.id)) continue
-        if (ctrl.signal.aborted) return
+      let count = 0
+      const sendTree = async (item: LiveItem, dest: string[], index: number, depth = 0): Promise<void> => {
+        ctrl.signal.throwIfAborted()
+        if (++count > 50000 || depth > 64) throw new ApiError(413, '传输项目过多，请分批操作。')
+        const key = JSON.stringify([item.id, item.revision, dest])
+        if (completed.current.has(key)) return
         const tick = (loaded: number) => {
-          if (!ctrl.signal.aborted) advance({ index, loaded })
+          if (!ctrl.signal.aborted) advance({ index, loaded, item })
         }
         tick(0)
-        try {
+        if (item.folder) {
+          if (!item.parts.length || !item.revision) throw new ApiError(409, '无法确认文件夹，请刷新。')
+          let offset = 0,
+            snapshot = ''
+          const folder = [...dest, item.name]
+          while (true) {
+            const page = await request<Page>(
+              base +
+                'list?' +
+                params(item.root, item.parts.join('/'), {
+                  folderVersion: item.revision,
+                  snapshot,
+                  sort: 'name',
+                  offset: String(offset),
+                }),
+              undefined,
+              ctrl.signal,
+            )
+            if (!created.current.has(key)) {
+              await request(
+                base + 'destination?' + params(root.id, dest.join('/'), { target: peer.id }),
+                { name: item.name },
+                ctrl.signal,
+              )
+              created.current.add(key)
+            }
+            for (const entry of page.items) {
+              if (!entry.revision) throw new ApiError(409, '无法确认源文件版本。')
+              const child = liveItem(
+                base,
+                { id: item.root, name: item.rootName, upload: false, edit: false, changed: item.changed },
+                entry,
+                item.parts,
+              )
+              await sendTree(child, folder, index, depth + 1)
+            }
+            if (page.offset >= page.total) break
+            if (page.offset <= offset) throw new ApiError(409, '源目录已改变。')
+            snapshot = page.snapshot || ''
+            offset = page.offset
+          }
+        } else {
           const receipt = await sendTransfer(
-            base + 'transfer?' + params(item.root, ''),
+            base +
+              'transfer?' +
+              params(item.root, '', item.revision ? { revision: item.revision } : undefined),
             {
               path: item.parts.join('/'),
               size: item.size || 0,
               changed: item.changed,
               target: peer.id,
               destShare: root.id,
-              destPath: parts.join('/'),
+              destPath: dest.join('/'),
             },
             ctrl.signal,
             tick,
           )
+          sent({ item, peer, root, parts: dest, receipt })
+        }
+        completed.current.add(key)
+      }
+      for (const [index, item] of items.entries()) {
+        if (received.current.has(item.id)) continue
+        if (ctrl.signal.aborted) return
+        try {
+          await sendTree(item, parts, index)
           received.current.add(item.id)
-          sent({ item, peer, root, parts, receipt })
         } catch (err) {
           if (ctrl.signal.aborted) return
           if (!firstError) firstError = item.name + ' · ' + message(err)
@@ -176,7 +245,7 @@ export function TransferSheet({ items, base, close, sent, done }: Props) {
       }
     }
   }
-  const sendingItem = progress && items[progress.index]
+  const sendingItem = progress?.item
   const path = [root?.name, ...parts].filter(Boolean).join(' / ')
   const inactive = !!progress || finished
   const empty =
@@ -216,7 +285,7 @@ export function TransferSheet({ items, base, close, sent, done }: Props) {
           <strong className="truncate" title={items[0].name}>
             {items.length === 1 ? items[0].name : t(items.length + ' 个文件', items.length + ' files')}
           </strong>
-          <span>{fileSize(total)}</span>
+          <span>{items.some((i) => i.folder) ? t('含子目录', 'With subfolders') : fileSize(total)}</span>
         </div>
         <div className="destination-head">
           {peer && !inactive && (

@@ -16,6 +16,7 @@
 // COPY THIS FILE VERBATIM. Do not rewrite or "simplify" the shader: the look comes
 // from the exact constants below. MIT — https://github.com/bilalgursen/liquid-glass
 
+import { glassContext } from './glass-context'
 export type Rgb = [number, number, number]
 export type Rgba = [number, number, number, number]
 
@@ -2388,7 +2389,7 @@ void main() {
 
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
-  const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
+  const gl = glassContext(glCanvas)
   if (!gl) return null
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
@@ -2792,10 +2793,10 @@ function createEngine(): GlassEngine | null {
   /**
    * What a need takes with it: a frame and a tab bar's lens are drawn by the code of a face, the kit's
    * own light makes all of the glass that has none and lies under a frame, and glass that bends is
-   * rounded as it was only beside the code of the frost's own pass. (Where a program cannot compile
-   * beside the page, every one made holds it up: there are two, with a face and without, and both have every part.)
+   * rounded as it was only beside the code of the frost's own pass. Even without parallel compile,
+   * build just these parts. First drawing the all-features shader can stall the UI for seconds.
    */
-  const whole = (need: number) => (!beside ? (need & FACED ? EVERY : EVERY & ~FACED) : need | (need & FACED ? PARTS.face : PARTS.lit) | (need & PARTS.frame ? PARTS.lit : 0) | (need & PARTS.bend ? PARTS.pass : 0))
+  const whole = (need: number) => need | (need & FACED ? PARTS.face : PARTS.lit) | (need & PARTS.frame ? PARTS.lit : 0) | (need & PARTS.bend ? PARTS.pass : 0)
   /** The parts a pixel pays for even where they do nothing (the shape is worked out many times over): the others cost only their compiling. */
   const DEAR = PARTS.drops | PARTS.blob | PARTS.near
   /** A program in use, and what is kept of it: where its uniforms are and what they hold. `reads`: it is set to read a frost that was kept (KEEP). `warm`: it has drawn. */
@@ -2862,7 +2863,7 @@ function createEngine(): GlassEngine | null {
   }
   /** It has drawn, and the GPU has that behind it (or it can never be used). The answer changes between frames only. */
   const warmed = (p: Program) => {
-    if (p.sync && gl.getSyncParameter(p.sync, gl.SYNC_STATUS) === gl.SIGNALED) {
+    if (p.sync && gl.clientWaitSync(p.sync, 0, 0) !== gl.TIMEOUT_EXPIRED) {
       gl.deleteSync(p.sync)
       p.sync = null
       chosen.clear()
@@ -3109,7 +3110,7 @@ function createEngine(): GlassEngine | null {
     if (e.type === 'pointerdown') pressed = true
     const at = e.target
     if (at instanceof Node && [...early.keys()].some((v) => hostOf(v)?.contains(at))) {
-      hurried = true
+      hurried = !!beside
       wake()
     }
     if (pressed && !early.size) for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, onInput, { capture: true })
@@ -3118,7 +3119,9 @@ function createEngine(): GlassEngine | null {
   // (A finger that comes down does not count as an activation of the page until it lets go.)
   const touched = () => pressed || navigator.userActivation?.hasBeenActive !== false
   const comesWithPage = (v: GlassView) => {
-    if (!beside || touched() || v.parts?.includes('frame')) return false
+    // Without parallel compile, let the first draw finish offscreen before reading it back.
+    if (!beside) return true
+    if (touched() || v.parts?.includes('frame')) return false
     const page = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
     return !page?.loadEventEnd || performance.now() - page.loadEventEnd < HOLD.after
   }
@@ -5126,8 +5129,6 @@ function createEngine(): GlassEngine | null {
   glCanvas.addEventListener('webglcontextlost', () => giveUp(undefined))
 
   for (const parts of announced.splice(0)) prepare(parts, true)
-  // (Where nothing compiles beside the page, both programs are made with the engine: the second kind of glass on the site would stop it later.)
-  if (!beside) prepare([])
 
   return {
     prepare,

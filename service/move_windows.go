@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func renameExclusive(parent, target *os.File, name string) error {
+func renameExclusive(parent, target *os.File, name, newName string) error {
 	n, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return err
@@ -35,7 +35,7 @@ func renameExclusive(parent, target *os.File, name string) error {
 		Length    uint32
 		Name      [256]uint16
 	}
-	encoded, err := windows.UTF16FromString(name)
+	encoded, err := windows.UTF16FromString(newName)
 	if err != nil || len(encoded) > len(info.Name) {
 		return fs.ErrInvalid
 	}

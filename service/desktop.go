@@ -40,6 +40,11 @@ func (m *manager) desktopFiles(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "请重新打开 TailPool。")
 		return
 	}
+	if target == "local" && op == "edit-share" {
+		m.mu.Unlock()
+		m.editShare(w, r, nil, "")
+		return
+	}
 	if target == "local" && op == "share-folder" {
 		m.mu.Unlock()
 		m.shareFolder(w, r, nil)
@@ -56,7 +61,7 @@ func (m *manager) desktopFiles(w http.ResponseWriter, r *http.Request) {
 			problem(w, 405, "请求方式无效。")
 			return
 		}
-		respond(w, 200, m.resources.current())
+		respond(w, 200, m.resources.report(r.URL.Query().Get("history")))
 		return
 	}
 	if target == "local" && (op == "clipboard" || op == "clip-file") {
@@ -152,6 +157,12 @@ func (m *manager) desktopFiles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		root = roots[0]
+	}
+	w, record := m.observe(w, r, "local", op)
+	defer record()
+	if op == "upload-part" {
+		m.uploads.handle(w, r, root, "local", checkpointDir(m.file), "desktop")
+		return
 	}
 	m.serveFiles(w, r, op, root, roots, nil)
 }

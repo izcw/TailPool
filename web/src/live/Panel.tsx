@@ -7,22 +7,21 @@ import {
   FolderPlus,
   Plus,
   Unlink2,
-  TextCursorInput,
   ShieldCheck,
-  X,
   Pencil,
   Eye,
   Upload,
 } from 'lucide-react'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { EditShare } from './EditShare'
+import { NewShare, useSharePicker } from './NewShare'
 import { FolderArt } from '../Art'
 import { DeviceIcon, refreshWallpaper } from './DeviceIcon'
-import { Confirm, IconButton, Modal, useT, Popup, anchor, type PopupState, type Prompt } from '../controls'
+import { Confirm, IconButton, Modal, useT, type Prompt } from '../controls'
 import { request, message } from './api'
 import type { State, Status, FolderChoice, WallpaperMode } from './api'
 
-type Action =
-  'wallpaper' | 'appearance' | 'add' | 'remove' | 'permission' | 'start' | 'stop' | 'autostart' | 'exit'
+type Action = 'wallpaper' | 'appearance' | 'remove' | 'permission' | 'start' | 'stop' | 'autostart' | 'exit'
 export type Desk = {
   busy: boolean
   settingsError: string
@@ -34,7 +33,6 @@ export type Desk = {
   state: State
   status: Status
   configure: () => void
-  pick: () => void
   unshare: (id: string) => void
 }
 export { SettingSwitch as Switch } from '../GlassUI'
@@ -69,6 +67,12 @@ export function CopyAddress({ value }: { value: string }) {
 }
 function ConnectionHint({ host }: { host: State }) {
   const t = useT()
+  if (host.probing)
+    return (
+      <div className="tailscale-hint" role="status">
+        {t('正在检查 Tailscale…', 'Checking Tailscale…')}
+      </div>
+    )
   const issue = host.tailscaleIssue
   if (!issue) return null
   const hint = {
@@ -118,23 +122,28 @@ export function useHost(local: boolean) {
   const t = useT()
   const [state, setState] = useState<State>()
   const [visible, open] = useState(false)
+  const [editing, editShare] = useState<FolderChoice>()
+  const { picker, start: addShare, close: cancelShare } = useSharePicker(local)
   const [prompt, ask] = useState<Prompt>()
   const [ended, finish] = useState(false)
   const [busy, work] = useState('')
   const [error, fail] = useState('')
   const [settingsError, settingsFail] = useState('')
-  const [path, type] = useState('')
-  const [manual, paste] = useState(false)
   const [zoom, enlarge] = useState(false)
-  const [adding, menu] = useState<PopupState>()
-  const closeAdd = useCallback(() => menu(undefined), [])
   const generation = useRef(0)
   const reload = useCallback(
-    async (check = false) => {
+    async (check = false, initial = false) => {
       if (!local) return
       const key = ++generation.current
       try {
-        const data = await request<State>('/api/manage/state' + (check ? '?check=1' : ''))
+        let data = await request<State>(
+          '/api/manage/state' + (check ? '?check=1' : initial ? '?initial=1' : ''),
+        )
+        if (generation.current !== key) return
+        if (data.probing) {
+          setState(data)
+          data = await request<State>('/api/manage/state')
+        }
         if (generation.current === key) {
           setState((prev) => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data))
         }
@@ -148,10 +157,10 @@ export function useHost(local: boolean) {
     [local, t],
   )
   useEffect(() => {
-    void reload()
+    void reload(false, true)
   }, [reload])
   useEffect(() => {
-    if (!local || ended || busy) return
+    if (!local || ended || busy || picker) return
     const update = () => {
       if (!document.hidden) void reload()
     }
@@ -161,7 +170,7 @@ export function useHost(local: boolean) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [local, ended, busy, state?.active, reload])
+  }, [local, ended, busy, picker, state?.active, reload])
   const status = useMemo<Status | undefined>(
     () =>
       state
@@ -173,7 +182,10 @@ export function useHost(local: boolean) {
               ip: '',
             },
             shares: state.shares,
+            editShare: true,
             liveUpload: true,
+            partUpload: true,
+            recovery: true,
           }
         : undefined,
     [state],
@@ -181,10 +193,6 @@ export function useHost(local: boolean) {
   if (!state || !status || !local) return { reload, ended, error: local ? error : '' }
   const host = state
   const running = host.active || host.pending
-  const scope = t(
-    '同一 Tailscale 个人账号下且网络策略允许的设备均可访问。',
-    'Accessible from devices on this Tailscale account that network rules allow.',
-  )
   function configure() {
     fail('')
     open(true)
@@ -204,10 +212,6 @@ export function useHost(local: boolean) {
       const next = await request<State>('/api/manage/' + name, data)
       setState(next)
       if (name === 'wallpaper') refreshWallpaper(next.wallpaper === 'off')
-      if (name === 'add') {
-        paste(false)
-        type('')
-      }
     } catch (e) {
       if (inSettings) settingsFail(message(e))
       else {
@@ -218,38 +222,6 @@ export function useHost(local: boolean) {
     } finally {
       work('')
     }
-  }
-  function add(raw: string) {
-    const path = raw.trim().replace(/^"(.*)"$/, '$1')
-    if (!path) return
-    const run = () => void action('add', { path, shareNow: running })
-    if (!running) {
-      run()
-      return
-    }
-    ask({
-      title: t('添加共享文件夹', 'Share folder'),
-      path,
-      detail: scope + t('新文件夹默认为只读。', ' New folders are read-only.'),
-      accept: t('只读共享', 'Share read-only'),
-      run,
-    })
-  }
-  async function pick() {
-    if (busy) return
-    fail('')
-    work('browse')
-    let result = ''
-    try {
-      result = (await request<{ path: string }>('/api/manage/browse', {})).path
-    } catch (e) {
-      open(true)
-      paste(true)
-      fail(message(e))
-    } finally {
-      work('')
-    }
-    if (result) add(result)
   }
   function unshare(id: string) {
     const folder = host.shares.find((f) => f.id === id)
@@ -328,7 +300,6 @@ export function useHost(local: boolean) {
     state: host,
     status,
     configure,
-    pick,
     unshare,
   }
   const note = error || (!host.tailscaleIssue && (host.offline || host.notice))
@@ -339,10 +310,8 @@ export function useHost(local: boolean) {
           title={t('共享设置', 'Sharing')}
           className="sharing-sheet"
           close={() => {
+            if (picker) return
             open(false)
-            menu(undefined)
-            paste(false)
-            type('')
             enlarge(false)
           }}
           childrenTop={
@@ -381,7 +350,9 @@ export function useHost(local: boolean) {
                   disabled={
                     !!busy ||
                     (!running &&
-                      ((!host.shares.some((f) => f.available) && !host.firstShareReady) || !!host.offline))
+                      ((!host.shares.some((f) => f.available) && !host.firstShareReady) ||
+                        !!host.offline ||
+                        !!host.probing))
                   }
                 />
               </div>
@@ -416,7 +387,7 @@ export function useHost(local: boolean) {
                       'Tailscale is connected. When sharing is on, allowed devices on this account can browse drive folders and select or create shares.',
                     )
                   : t(
-                      '仅同一 Tailscale 账号下获准访问的设备可浏览目录、选择或新建共享文件夹。',
+                      '仅限同一 Tailscale 账号下获准的设备浏览目录、选择或新建共享文件夹。',
                       'Only allowed devices on your Tailscale account can browse folders and select or create shares.',
                     )}
               </p>
@@ -435,77 +406,28 @@ export function useHost(local: boolean) {
                 icon={Plus}
                 size={18}
                 label={t('添加共享文件夹', 'Add shared folder')}
-                disabled={!!busy}
-                aria-haspopup="menu"
-                aria-expanded={!!adding}
-                onClick={(e) =>
-                  menu({
-                    ...anchor(e),
-                    items: [
-                      {
-                        icon: FolderPlus,
-                        label: t('选择文件夹', 'Choose folder'),
-                        run: () => {
-                          paste(false)
-                          void pick()
-                        },
-                      },
-                      { icon: TextCursorInput, label: t('输入路径', 'Enter path'), run: () => paste(true) },
-                    ],
-                  })
-                }
+                disabled={!!busy || !!picker}
+                onClick={addShare}
               />
             </div>
             <div className="pref-card shared-list">
-              {manual && (
-                <form
-                  className="pref-line paste-path"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    add(path)
-                  }}
-                >
-                  <input
-                    autoFocus
-                    placeholder={t('本机完整路径', 'Local folder path')}
-                    aria-label={t('文件夹路径', 'Folder path')}
-                    value={path}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.preventDefault()
-                        paste(false)
-                        type('')
-                      }
-                    }}
-                    onChange={(e) => type(e.target.value)}
-                  />
-                  <IconButton
-                    icon={Check}
-                    size={16}
-                    label={t('添加', 'Add')}
-                    disabled={!!busy || !path.trim()}
-                    type="submit"
-                  />
-                  <IconButton
-                    icon={X}
-                    size={16}
-                    label={t('取消输入', 'Cancel entry')}
-                    onClick={() => {
-                      paste(false)
-                      type('')
-                    }}
-                  />
-                </form>
-              )}
               {host.shares.map((f) => (
                 <div className="pref-line folder-pref" key={f.id}>
-                  <FolderArt />
-                  <span className="two-lines">
-                    <strong title={f.name}>{f.name}</strong>
-                    <small title={f.path} dir="rtl">
-                      <bdi dir="ltr">{f.available ? f.path : t('文件夹不可用', 'Folder unavailable')}</bdi>
-                    </small>
-                  </span>
+                  <button
+                    className="edit-share-trigger"
+                    aria-label={t('编辑共享文件夹', 'Edit shared folder') + ' · ' + f.name}
+                    disabled={!!busy}
+                    onClick={() => editShare(f)}
+                  >
+                    <FolderArt />
+                    <span className="two-lines">
+                      <strong title={f.name}>{f.name}</strong>
+                      <small title={f.path} dir="rtl">
+                        <bdi dir="ltr">{f.available ? f.path : t('文件夹不可用', 'Folder unavailable')}</bdi>
+                      </small>
+                    </span>
+                    <Pencil size={15} />
+                  </button>
                   <div className={'share-permission ' + (f.edit ? 'edit' : f.upload ? 'upload' : 'read')}>
                     <SettingSelect
                       label={t('权限', 'Access') + ' · ' + f.name}
@@ -530,16 +452,42 @@ export function useHost(local: boolean) {
                   />
                 </div>
               ))}
-              {!host.shares.length && !manual && (
-                <button className="pref-line text-btn" disabled={!!busy} onClick={pick}>
+              {!host.shares.length && (
+                <button className="pref-line text-btn" disabled={!!busy || !!picker} onClick={addShare}>
                   <FolderPlus size={20} />
                   {t('选择文件夹', 'Choose folder')}
                 </button>
               )}
             </div>
           </div>
-          {adding && <Popup menu={adding} close={closeAdd} />}
         </Modal>
+      )}
+      {visible && editing && (
+        <EditShare
+          base="/api/library/local/"
+          folder={editing}
+          localPath={editing.path}
+          device={status.device.alias || status.device.name}
+          close={() => editShare(undefined)}
+          done={() => {
+            editShare(undefined)
+            fail('')
+            void reload(false, true)
+          }}
+        />
+      )}
+      {visible && picker && (
+        <NewShare
+          base="/api/library/local/"
+          native={picker.native}
+          host={status.device.alias || status.device.name}
+          close={cancelShare}
+          done={() => {
+            cancelShare()
+            fail('')
+            void reload()
+          }}
+        />
       )}
       {visible && zoom && host.active && host.qr && host.url && (
         <Modal

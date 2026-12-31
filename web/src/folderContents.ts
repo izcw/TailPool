@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
+import { visibilityWatcher } from './visibility'
 import type { FileItem } from './model'
 
 export type FolderReader = (id: string, signal: AbortSignal) => Promise<FileItem[]>
@@ -6,6 +7,7 @@ export type FolderContents = Map<string, FileItem[]> | FolderReader
 
 // Keep directory probes off the critical path for file lists and thumbnails.
 // Scrolling past a folder removes its pending work before it reaches the server.
+const watchFolder = visibilityWatcher('0px')
 const waiting = new Set<() => void>()
 let running = 0
 function drain() {
@@ -27,11 +29,26 @@ export function useFolderFiles(
     const node = icon.current
     if (!node || !id || typeof source !== 'function') return
     const controller = new AbortController()
+    let disposed = false
+    const share = node.closest('.files.shares') !== null
     let delay: number | undefined
+    let spinner: number | undefined
+    const finish = () => {
+      window.clearTimeout(spinner)
+      if (share) delete node.dataset.reading
+    }
     const start = () => {
-      observer?.disconnect()
+      stop?.()
       running++
-      const timer = window.setTimeout(() => controller.abort(), 6000)
+      if (share)
+        spinner = window.setTimeout(() => {
+          node.dataset.reading = ''
+        }, 220)
+      // A full document navigation need not unmount the React tree. Stop
+      // optional reads before WebKit tears down the page's network context.
+      const cancelRead = () => controller.abort()
+      window.addEventListener('pagehide', cancelRead, { once: true })
+      const timer = window.setTimeout(cancelRead, 6000)
       source(id, controller.signal)
         .then((files) => {
           if (!controller.signal.aborted) show({ source, id, files })
@@ -42,6 +59,8 @@ export function useFolderFiles(
         })
         .finally(() => {
           clearTimeout(timer)
+          window.removeEventListener('pagehide', cancelRead)
+          if (!disposed) finish()
           running--
           drain()
         })
@@ -52,23 +71,22 @@ export function useFolderFiles(
     }
     const enqueue = () => {
       cancel()
-      delay = window.setTimeout(() => {
-        waiting.add(start)
-        drain()
-      }, 110)
+      delay = window.setTimeout(
+        () => {
+          waiting.add(start)
+          drain()
+        },
+        share ? 0 : 110,
+      )
     }
-    const observer =
-      typeof IntersectionObserver === 'undefined'
-        ? null
-        : new IntersectionObserver(([entry]) => {
-            if (controller.signal.aborted) return
-            if (entry.isIntersecting) enqueue()
-            else cancel()
-          })
-    if (observer) observer.observe(node)
-    else enqueue()
+    const stop = watchFolder(node, (visible) => {
+      if (visible) enqueue()
+      else cancel()
+    })
     return () => {
-      observer?.disconnect()
+      disposed = true
+      finish()
+      stop?.()
       controller.abort()
       cancel()
     }

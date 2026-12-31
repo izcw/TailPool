@@ -47,7 +47,7 @@ func copySharedFile(w http.ResponseWriter, r *http.Request, roots library) {
 	}
 	defer src.Close()
 	st, err := src.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() != in.Size || st.ModTime().UnixMilli() != in.Changed {
+	if err != nil || !st.Mode().IsRegular() || st.Size() != in.Size || st.ModTime().UnixMilli() != in.Changed || staleRevision(r, source.dir, name, st) {
 		problem(w, 409, "源文件已变更，请重新复制。")
 		return
 	}
@@ -64,25 +64,24 @@ func copySharedFile(w http.ResponseWriter, r *http.Request, roots library) {
 	if r.Context().Err() != nil {
 		return
 	}
-	out, actual, err := freshFile(dir, filepath.Base(name))
+	if !enoughSpace(w, dir, st.Size()) {
+		return
+	}
+	pending, err := startFile(dir, os.O_WRONLY)
 	if err != nil {
 		fileProblem(w, err)
 		return
 	}
-	original, _ := out.Stat()
-	n, err := io.CopyN(downloadWriter{r.Context(), out}, src, st.Size())
-	if err == nil {
-		err = out.Sync()
-	}
-	if e := out.Close(); err == nil {
-		err = e
-	}
+	defer pending.discard()
+	n, err := io.CopyN(downloadWriter{r.Context(), pending.file}, src, st.Size())
 	last, e := src.Stat()
-	if err != nil || n != st.Size() || e != nil || st.Size() != last.Size() || !st.ModTime().Equal(last.ModTime()) || r.Context().Err() != nil {
-		if current, statErr := dir.Lstat(actual); statErr == nil && original != nil && os.SameFile(original, current) {
-			_ = dir.Remove(actual)
-		}
+	if err != nil || n != st.Size() || e != nil || st.Size() != last.Size() || itemRevision(st) != itemRevision(last) || r.Context().Err() != nil || !stillDestination(dest.dir, folder, dir) {
 		problem(w, 409, "复制未完成，请检查源文件和剩余空间。")
+		return
+	}
+	actual, err := pending.publish(r.Context(), filepath.Base(name), true)
+	if err != nil {
+		fileProblem(w, err)
 		return
 	}
 	respond(w, 201, map[string]any{"name": actual, "size": n})

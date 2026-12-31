@@ -17,6 +17,7 @@ import (
 // The network roster is read from the signed-in client. No ports are
 // scanned. Only the desktop user can select a node and its application port.
 type linkedDevice struct {
+	Route   string `json:"route,omitempty"`
 	Alias   string `json:"alias,omitempty"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -100,6 +101,7 @@ func validNode(id string) bool {
 }
 
 type tsPeer struct {
+	CurAddr, Relay            string
 	ID, HostName, OS, DNSName string
 	UserID                    uint64
 	Tags                      []string
@@ -164,7 +166,13 @@ func networkDevices(b []byte) (device, []linkedDevice, error) {
 		if name == "" {
 			name = ip
 		}
-		out = append(out, linkedDevice{ID: p.ID, Name: name, Address: ip, Machine: machine, Port: defaultPort, Online: p.Online})
+		route := ""
+		if p.Online && p.CurAddr != "" {
+			route = "direct"
+		} else if p.Online && p.Relay != "" {
+			route = "relay"
+		}
+		out = append(out, linkedDevice{Route: route, ID: p.ID, Name: name, Address: ip, Machine: machine, Port: defaultPort, Online: p.Online})
 	}
 	slices.SortFunc(out, func(a, b linkedDevice) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return host, out, nil

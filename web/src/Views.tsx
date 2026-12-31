@@ -1,7 +1,8 @@
+import { previewKind } from './storage'
 import { useDeviceReorder } from './useDeviceReorder'
 import { SettingSelect } from './GlassUI'
 import { GlassButton } from '@/components/liquid-glass'
-import { useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -23,6 +24,8 @@ import {
   WifiOff,
   FolderClosed,
   Ellipsis,
+  Pencil,
+  Trash2,
   Star,
   Sun,
   Monitor,
@@ -32,11 +35,11 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import type { TransferState } from './live/Transfers'
 import type { Device, FileItem, Library, Preferences } from './model'
-import { children, timeString, fileSize, canWrite, canRemove, deviceOf } from './model'
+import { children, timeString, fileSize, canWrite, canRemove, deviceOf, validName } from './model'
 import { savePicker } from './storage'
 import { DeviceArt, FileArt } from './Art'
 import type { FolderContents } from './folderContents'
-import { useT, InteractiveRow } from './controls'
+import { Confirm, useNarrow, useT, InteractiveRow } from './controls'
 import type { Anchor, MenuAction } from './controls'
 
 export function Empty({ icon: Icon = Inbox, children }: { icon?: LucideIcon; children: string }) {
@@ -52,7 +55,9 @@ export type DeviceActions = {
   reorder: (ids: string[]) => void
   open: (d: Device) => void
   menu: (d: Device, pt: Anchor, compact: boolean) => void
-  remove?: (d: Device) => void
+  dismissMenu: () => void
+  rename: (d: Device) => void
+  remove: (d: Device) => void
 }
 export type DeviceIssue = 'offline' | 'checking' | 'unavailable' | 'empty' | 'removed' | 'denied'
 export function DeviceNotice({
@@ -152,6 +157,16 @@ export function DeviceList({
 }) {
   const t = useT()
   const reorder = useDeviceReorder(devices, actions)
+  const narrow = useNarrow()
+  function shortcuts(d: Device, pt: Anchor) {
+    const items: MenuAction[] = [
+      { icon: Ellipsis, label: t('更多', 'More'), tone: 'more', run: () => actions.menu(d, pt, true) },
+      { icon: Pencil, label: t('重命名', 'Rename'), tone: 'edit', run: () => actions.rename(d) },
+    ]
+    if (list && d.id !== 'host')
+      items.push({ icon: Trash2, label: t('移除', 'Remove'), tone: 'delete', run: () => actions.remove(d) })
+    return items
+  }
   if (!devices.length) return <Empty icon={HardDrive}>{t('没有匹配的设备', 'No devices found')}</Empty>
   return (
     <div
@@ -165,8 +180,7 @@ export function DeviceList({
           reorderable={devices.length > 1}
           css={'device-item' + (active === d.id ? ' current' : '') + (d.online ? '' : ' offline')}
           onMenu={(pt, compact) => actions.menu(d, pt, compact)}
-          onRemove={side || !actions.remove ? undefined : () => actions.remove?.(d)}
-          removeLabel={t('移除', 'Remove')}
+          swipe={narrow && !side ? (pt) => shortcuts(d, pt) : undefined}
         >
           <button
             className="device-hit"
@@ -218,7 +232,9 @@ export function useLocationMarker() {
   return { located, locate }
 }
 
+type RenameAction = { id: string; submit: (value: string) => Promise<void>; cancel: () => void }
 export type ItemActions = {
+  renaming?: RenameAction
   isCut?: (i: FileItem) => boolean
   located?: string
   open: (i: FileItem) => void
@@ -266,6 +282,215 @@ function observeFileRows(list: HTMLDivElement | null) {
   }
 }
 
+function suffixOf(name: string) {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot).toLowerCase() : ''
+}
+
+// The input may disappear before pointerup, so the click guard outlives
+// that one render. A fresh press (including a confirmation) is independent.
+function consumeOutsidePress(e: PointerEvent) {
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  const guard = new AbortController()
+  const options = { capture: true, signal: guard.signal }
+  const done = () => {
+    guard.abort()
+    clearTimeout(timer)
+  }
+  const timer = window.setTimeout(done, 1500)
+  window.addEventListener('pointerdown', done, options)
+  window.addEventListener('pointercancel', done, options)
+  const block = (event: MouseEvent) => {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (event.type === 'click') done()
+  }
+  window.addEventListener('click', block, options)
+  window.addEventListener('contextmenu', block, options)
+}
+
+function InlineName({ item, edit }: { item: FileItem; edit: RenameAction }) {
+  const t = useT()
+  const ref = useRef<HTMLInputElement>(null)
+  const pending = useRef(false)
+  const [warning, warn] = useState('')
+  const accepted = useRef(false)
+  const [error, fail] = useState('')
+  useLayoutEffect(() => {
+    const input = ref.current!
+    const dot = item.folder ? -1 : item.name.lastIndexOf('.')
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(0, dot > 0 ? dot : item.name.length)
+    input.scrollLeft = 0
+    input.scrollIntoView({ block: 'nearest' })
+  }, [item.name, item.folder])
+  function cancel() {
+    if (pending.current) return
+    pending.current = true
+    edit.cancel()
+  }
+  const outside = useEffectEvent((e: PointerEvent) => {
+    if (warning || !ref.current || e.target === ref.current || !e.isPrimary) return
+    consumeOutsidePress(e)
+    void save(true)
+  })
+  useLayoutEffect(() => {
+    const press = (event: PointerEvent) => outside(event)
+    window.addEventListener('pointerdown', press, true)
+    return () => window.removeEventListener('pointerdown', press, true)
+  }, [])
+  function save(blur = false) {
+    const input = ref.current
+    if (!input || pending.current) return
+    const value = input.value
+    if (value === item.name || (blur && (error || !validName(value)))) return cancel()
+    if (!validName(value)) return fail(t('文件名无效', 'Invalid name'))
+    pending.current = input.readOnly = true
+    if (!item.folder && suffixOf(value) !== suffixOf(item.name)) {
+      accepted.current = false
+      warn(value)
+      return
+    }
+    void commit(value)
+  }
+  async function commit(value: string) {
+    const input = ref.current
+    if (!input) return
+    try {
+      await edit.submit(value)
+    } catch (e) {
+      if (!input.isConnected) return
+      pending.current = input.readOnly = false
+      fail(e instanceof Error ? e.message : String(e))
+      input.focus()
+    }
+  }
+  return (
+    <span className="inline-name">
+      <input
+        ref={ref}
+        aria-label={t('重命名', 'Rename')}
+        defaultValue={item.name}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        enterKeyHint="done"
+        onChange={() => fail('')}
+        aria-invalid={!!error}
+        onBlur={() => void save(true)}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Enter' || e.key === 'Escape') {
+            e.preventDefault()
+            if (e.key === 'Escape') cancel()
+            else void save()
+          }
+        }}
+      />
+      {error && <small role="alert">{error}</small>}
+      {warning && (
+        <Confirm
+          prompt={{
+            title: t('更改文件扩展名？', 'Change file extension?'),
+            path: item.name + ' → ' + warning,
+            detail: t(
+              '更改扩展名不会转换文件格式，文件可能无法正常打开。',
+              'Changing the extension does not convert the file. It may no longer open correctly.',
+            ),
+            accept: t('确认更改', 'Change extension'),
+            danger: true,
+            run: () => {
+              accepted.current = true
+              void commit(warning)
+            },
+          }}
+          close={() => {
+            warn('')
+            if (accepted.current || !ref.current) return
+            const input = ref.current
+            pending.current = input.readOnly = false
+            input.value = item.name
+            input.focus({ preventScroll: true })
+            input.select()
+          }}
+        />
+      )}
+    </span>
+  )
+}
+
+// Only cache the presentation. Row gestures always use current permissions.
+const FileContents = memo(function FileContents({
+  item: i,
+  folderContents,
+  readOnly,
+  grid,
+  narrow,
+  locationName,
+  edit,
+}: {
+  edit?: RenameAction
+  item: FileItem
+  folderContents: FolderContents
+  readOnly: boolean
+  grid: boolean
+  narrow: boolean
+  locationName?: string
+}) {
+  const t = useT()
+  const modified = i.changed ? timeString(i.changed) : ''
+  const size = i.folder ? '' : fileSize(i.size)
+  const mark = (
+    <>
+      {i.favorite && (
+        <Star className="fav-mark" size={14} fill="currentColor" aria-label={t('已收藏', 'Favorite')} />
+      )}
+      {readOnly && <Eye size={16} className="eye-mark" aria-label={t('只读', 'Read only')} />}
+    </>
+  )
+  return (
+    <>
+      <span className="art-frame" data-preview-origin={i.id}>
+        <FileArt item={i} folderContents={folderContents} />
+      </span>
+      <span className="item-label">
+        <span className="item-title">
+          {edit ? (
+            <InlineName item={i} edit={edit} />
+          ) : (
+            <>
+              <span className="truncate">{i.name}</span>
+              {mark}
+            </>
+          )}
+        </span>
+        <span className="meta" title={i.folder ? undefined : [modified, size].filter(Boolean).join(' · ')}>
+          {grid && narrow ? (
+            <>
+              {modified.slice(0, 10)}
+              <span className="grid-details">{[modified.slice(11), size].filter(Boolean).join(' · ')}</span>
+            </>
+          ) : (
+            <>
+              {modified}
+              {size && (
+                <span className="inline-size">
+                  {!grid && modified && ' · '}
+                  {size}
+                </span>
+              )}
+            </>
+          )}
+        </span>
+        {locationName !== undefined && <span className="meta location-mobile">{locationName}</span>}
+      </span>
+    </>
+  )
+})
+
 export function Files({
   lib,
   folderContents,
@@ -294,6 +519,7 @@ export function Files({
     >
       {items.map((i) => {
         const readOnly = i.readOnly ?? !canWrite(lib, i.id)
+        const edit = actions.renaming?.id === i.id ? actions.renaming : undefined
         const checked = selectedIds.has(i.id)
         const inspectable = !!actions.inspect && !narrow
         const pressed = selecting ? checked : inspectable ? actions.inspected === i.id : undefined
@@ -305,16 +531,6 @@ export function Files({
           where =
             recent && here ? here.name : [deviceOf(lib, i.id)?.name, here?.name].filter(Boolean).join(' / ')
         }
-        const modified = i.changed ? timeString(i.changed) : ''
-        const size = i.folder ? '' : fileSize(i.size)
-        const mark = (
-          <>
-            {i.favorite && (
-              <Star className="fav-mark" size={14} fill="currentColor" aria-label={t('已收藏', 'Favorite')} />
-            )}
-            {readOnly && <Eye size={16} className="eye-mark" aria-label={t('只读', 'Read only')} />}
-          </>
-        )
         return (
           <InteractiveRow
             key={i.id}
@@ -338,72 +554,85 @@ export function Files({
                 : undefined
             }
           >
-            <button
-              className="open-item"
-              aria-label={i.name}
-              title={i.name}
-              aria-haspopup={narrow && selecting ? undefined : 'menu'}
-              onKeyDown={(e) => {
-                if (narrow && selecting) return
-                if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
-                  e.preventDefault()
-                  const rect = e.currentTarget.getBoundingClientRect()
-                  actions.menu(
-                    i,
-                    { x: rect.left + 36, y: rect.top + rect.height / 2, trigger: e.currentTarget },
-                    false,
-                  )
+            {edit ? (
+              <div
+                className="open-item is-renaming"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.stopPropagation()}
+              >
+                <FileContents
+                  item={i}
+                  folderContents={folderContents}
+                  readOnly={readOnly}
+                  grid={grid}
+                  narrow={narrow}
+                  edit={edit}
+                />
+              </div>
+            ) : (
+              <button
+                className="open-item"
+                onPointerDown={(e) => {
+                  if (e.button === 0 && !i.folder && !selecting && previewKind(i) === 'other')
+                    void import('./preview/Reader').catch(() => {})
+                }}
+                aria-label={i.name}
+                title={type === 'shares' ? undefined : i.name}
+                onPointerEnter={
+                  type === 'shares' && !narrow
+                    ? (event) => {
+                        // A native tooltip has its own window, which can outlive the tile
+                        // during navigation. Keep the full label in the tile instead.
+                        const title = event.currentTarget.querySelector<HTMLElement>('.item-title')
+                        const label = title?.querySelector<HTMLElement>('.truncate')
+                        if (title && label && label.scrollWidth > label.clientWidth)
+                          title.dataset.fullName = i.name
+                        else if (title) delete title.dataset.fullName
+                      }
+                    : undefined
                 }
-              }}
-              aria-pressed={pressed}
-              onClick={(e) => {
-                if (selecting || e.ctrlKey || e.metaKey || (e.shiftKey && actions.inspect))
-                  actions.select(i, e.shiftKey)
-                else if (
-                  inspectable &&
-                  e.detail === 1 &&
-                  (e.nativeEvent as PointerEvent).pointerType !== 'touch'
-                )
-                  actions.inspect?.(i)
-                else actions.open(i)
-              }}
-            >
-              {selecting && (
-                <span className={'tick ' + (checked ? 'checked' : '')}>
-                  {checked && <Check size={14} strokeWidth={3} />}
-                </span>
-              )}
-              <span className="art-frame" data-preview-origin={i.id}>
-                <FileArt item={i} folderContents={folderContents} />
-              </span>
-              <span className="item-label">
-                <span className="item-title">
-                  <span className="truncate">{i.name}</span>
-                  {mark}
-                </span>
-                <span className="meta" title={[modified, size].filter(Boolean).join(' · ')}>
-                  {grid && narrow ? (
-                    <>
-                      {modified.slice(0, 10)}
-                      <span className="grid-details">
-                        {[modified.slice(11), size].filter(Boolean).join(' · ')}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      {modified}
-                      {size && (
-                        <span className="inline-size">
-                          {!grid && modified && ' · '}
-                          {size}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </span>
-                {location && narrow && <span className="meta location-mobile">{where}</span>}
-              </span>
-            </button>
+                aria-haspopup={narrow && selecting ? undefined : 'menu'}
+                onKeyDown={(e) => {
+                  if (narrow && selecting) return
+                  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+                    e.preventDefault()
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    actions.menu(
+                      i,
+                      { x: rect.left + 36, y: rect.top + rect.height / 2, trigger: e.currentTarget },
+                      false,
+                    )
+                  }
+                }}
+                aria-pressed={pressed}
+                onClick={(e) => {
+                  if (selecting || e.ctrlKey || e.metaKey || (e.shiftKey && actions.inspect))
+                    actions.select(i, e.shiftKey)
+                  else if (
+                    inspectable &&
+                    e.detail === 1 &&
+                    (e.nativeEvent as PointerEvent).pointerType !== 'touch'
+                  )
+                    actions.inspect?.(i)
+                  else actions.open(i)
+                }}
+              >
+                {selecting && (
+                  <span className={'tick ' + (checked ? 'checked' : '')}>
+                    {checked && <Check size={14} strokeWidth={3} />}
+                  </span>
+                )}
+                <FileContents
+                  item={i}
+                  folderContents={folderContents}
+                  readOnly={readOnly}
+                  grid={grid}
+                  narrow={narrow}
+                  locationName={location && narrow ? where : undefined}
+                />
+              </button>
+            )}
             {location && !narrow && (
               <button
                 className="location"
@@ -417,7 +646,11 @@ export function Files({
             )}
             {location && !narrow && (
               <span className="col-size">
-                {!i.folder ? size : i.locationName ? '—' : children(lib, i.id).length + t(' 项', ' items')}
+                {!i.folder
+                  ? fileSize(i.size)
+                  : i.locationName
+                    ? '—'
+                    : children(lib, i.id).length + t(' 项', ' items')}
               </span>
             )}
           </InteractiveRow>

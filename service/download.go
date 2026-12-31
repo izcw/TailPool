@@ -259,7 +259,7 @@ func (m *manager) openDownload(r *http.Request, target string, saved settings) (
 					return fs.ErrInvalid
 				}
 				n, e := io.Copy(dst, f)
-				if e == nil && n != st.Size() {
+				if after, statErr := f.Stat(); e == nil && (statErr != nil || n != st.Size() || itemRevision(st) != itemRevision(after)) {
 					return io.ErrUnexpectedEOF
 				}
 				return e
@@ -316,33 +316,6 @@ func (d downloadWriter) Write(b []byte) (int, error) {
 	}
 	return d.file.Write(b)
 }
-func freshFile(dest *os.Root, original string) (*os.File, string, error) {
-	var err error
-	// Claim a fresh name before writing. A name collision must never
-	// truncate a local file, even between two simultaneous requests.
-	var f *os.File
-	name := original
-	for n := 1; n <= 1000; n++ {
-		if n > 1 {
-			suffix := filepath.Ext(original)
-			if suffix == original {
-				suffix = ""
-			}
-			name = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(original, suffix), n, suffix)
-			if !component(name) {
-				err = fs.ErrInvalid
-				break
-			}
-		}
-		f, err = dest.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if !errors.Is(err, fs.ErrExist) {
-			break
-		}
-	}
-
-	return f, name, err
-}
-
 func (m *manager) saveDownload(w http.ResponseWriter, r *http.Request, target string, saved settings) {
 	src, err := m.openDownload(r, target, saved)
 	if err != nil {
@@ -365,25 +338,20 @@ func (m *manager) saveDownload(w http.ResponseWriter, r *http.Request, target st
 		return
 	}
 	defer dest.Close()
-	f, name, err := freshFile(dest, src.name)
+	pending, err := startFile(dest, os.O_WRONLY)
 	if err != nil {
 		fileProblem(w, err)
 		return
 	}
-	original, _ := f.Stat()
-	err = src.copy(downloadWriter{r.Context(), f})
-	if err == nil {
-		err = f.Sync()
-	}
-	fileID, _ := directoryID(f)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil || r.Context().Err() != nil {
-		if st, e := dest.Lstat(name); e == nil && original != nil && os.SameFile(original, st) {
-			_ = dest.Remove(name)
-		}
+	defer pending.discard()
+	if err = src.copy(downloadWriter{r.Context(), pending.file}); err != nil || r.Context().Err() != nil {
 		problem(w, 409, "下载中断，请检查磁盘空间和连接。")
+		return
+	}
+	fileID, _ := directoryID(pending.file)
+	name, err := pending.publish(r.Context(), src.name, true)
+	if err != nil {
+		fileProblem(w, err)
 		return
 	}
 	server := src.server

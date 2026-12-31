@@ -88,6 +88,28 @@ func (obj *comObject) call(slot int, args ...uintptr) uint32 {
 	runtime.KeepAlive(obj)
 	return uint32(result)
 }
+
+// Avoid Explorer restoring a stale network location or enumerating Quick
+// Access before the first paint. Only seed with a local profile directory.
+// Failure to resolve it must not prevent use of the normal system picker.
+func startPickerLocally(dialog *comObject) {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) || !localVolume(home) {
+		return
+	}
+	iid, _ := windows.GUIDFromString("{43826D1E-E718-42EE-BC55-A1E261C37BFE}") // IShellItem
+	var folder *comObject
+	name := u16(home)
+	hr, _, _ := shell32.NewProc("SHCreateItemFromParsingName").Call(
+		uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&folder)))
+	runtime.KeepAlive(name)
+	if int32(hr) < 0 || folder == nil {
+		return
+	}
+	defer folder.call(2)
+	dialog.call(12, uintptr(unsafe.Pointer(folder))) // IFileDialog::SetFolder
+}
+
 func chooseDirectory() (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -108,6 +130,7 @@ func chooseDirectory() (string, error) {
 	if dialog.call(9, pickFolders) != 0 {
 		return "", errors.New("IFileDialog::SetOptions failed")
 	}
+	startPickerLocally(dialog)
 	title := u16("选择本机文件夹")
 	dialog.call(17, uintptr(unsafe.Pointer(title)))
 	runtime.KeepAlive(title)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,26 +45,29 @@ func validWallpaperMode(mode string) bool {
 }
 
 type settings struct {
-	LegacyStorage json.RawMessage `json:"storage,omitempty"` // accepted only when reading v0.5.7
-	Wallpaper     string          `json:"wallpaper,omitempty"`
-	Alias         string          `json:"alias,omitempty"`
-	Appearance    appearancePrefs `json:"appearance,omitzero"`
-	Downloads     downloadPrefs   `json:"downloads,omitzero"`
-	DeviceOrder   []string        `json:"deviceOrder,omitempty"`
-	Links         []serverLink    `json:"links,omitempty"`
-	Version       int             `json:"version"`
-	Port          int             `json:"port"`
-	Running       bool            `json:"running"`
-	Owner         uint64          `json:"owner"`
-	Host          string          `json:"host"`
-	Folders       []savedFolder   `json:"folders"`
-	LegacyPeers   []trustedPeer   `json:"peers,omitempty"`
+	Access        map[string]string `json:"access,omitempty"`
+	CacheThumbs   bool              `json:"cacheThumbs,omitempty"`
+	LegacyStorage json.RawMessage   `json:"storage,omitempty"` // accepted only when reading v0.5.7
+	Wallpaper     string            `json:"wallpaper,omitempty"`
+	Alias         string            `json:"alias,omitempty"`
+	Appearance    appearancePrefs   `json:"appearance,omitzero"`
+	Downloads     downloadPrefs     `json:"downloads,omitzero"`
+	DeviceOrder   []string          `json:"deviceOrder,omitempty"`
+	Links         []serverLink      `json:"links,omitempty"`
+	Version       int               `json:"version"`
+	Port          int               `json:"port"`
+	Running       bool              `json:"running"`
+	Owner         uint64            `json:"owner"`
+	Host          string            `json:"host"`
+	Folders       []savedFolder     `json:"folders"`
+	LegacyPeers   []trustedPeer     `json:"peers,omitempty"`
 }
 
 func defaults() settings {
 	return settings{Version: settingsVersion, Port: defaultPort}
 }
 func (c settings) clone() settings {
+	c.Access = maps.Clone(c.Access)
 	c.Folders = slices.Clone(c.Folders)
 	c.Links = slices.Clone(c.Links)
 	c.DeviceOrder = slices.Clone(c.DeviceOrder)
@@ -82,6 +86,11 @@ func overlaps(a, b string) bool {
 }
 func (c settings) validate(file string) error {
 	bad := errors.New("共享设置不完整或版本不兼容，已阻止自动共享。")
+	for id, rule := range c.Access {
+		if !validNode(id) || !validAccess(rule) {
+			return bad
+		}
+	}
 	if !validWallpaperMode(c.Wallpaper) || !validAlias(c.Alias) || !c.Appearance.valid() || !c.Downloads.valid(file) || !validLinks(c.Links) || len(c.DeviceOrder) > 0 && !validDeviceOrder(c.DeviceOrder, c.Links) || c.Version != settingsVersion || c.Port < 1024 || c.Port > 65535 || len(c.Folders) > maxFolders || len(c.LegacyPeers) > 0 ||
 		(c.Owner == 0) != (c.Host == "") || (c.Running && c.Host == "") {
 		return bad
@@ -139,6 +148,9 @@ func readSettings(file string) (settings, error) {
 // Write through a temporary file on the same volume. Publish the in-memory
 // change only after the on-disk replacement succeeds.
 func writeSettings(file string, cfg settings) error {
+	return writePrivate(file, cfg)
+}
+func writePrivate(file string, cfg any) error {
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil || len(b) > maxSettingsBytes {
 		return errors.New("设置过大。")

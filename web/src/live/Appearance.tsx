@@ -1,3 +1,4 @@
+import { Security } from './Security'
 import { useId, useState } from 'react'
 import {
   Server,
@@ -224,6 +225,7 @@ export function Appearance({
         <section>
           <h3>{t('本机', 'This computer')}</h3>
           <div className="pref-card">
+            <Security />
             <button className="pref-line" aria-label={t('共享设置', 'Sharing')} onClick={desk.configure}>
               <Share2 size={20} />
               <span className="two-lines">

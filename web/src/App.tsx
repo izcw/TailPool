@@ -450,6 +450,8 @@ export default function App({ initial, stored }: { initial: Library; stored: boo
       const folderId = saved && deviceOf(lib, saved)?.id === d.id ? saved : d.id
       go('files/' + folderId, '', folderId !== d.id)
     },
+    dismissMenu: closePopup,
+    rename: (d) => show({ kind: 'renameDevice', device: d }),
     remove: (d) => show({ kind: 'forget', device: d }),
     menu(d, pt, compact) {
       const items: MenuAction[] = [
@@ -461,7 +463,7 @@ export default function App({ initial, stored }: { initial: Library; stored: boo
         {
           icon: Pencil,
           label: t('编辑名称', 'Edit name'),
-          run: () => show({ kind: 'renameDevice', device: d }),
+          run: () => deviceActions.rename(d),
         },
       ]
       if (d.id !== lib.devices[0]?.id)
@@ -481,7 +483,7 @@ export default function App({ initial, stored }: { initial: Library; stored: boo
         danger: true,
         label: t('移除设备', 'Remove device'),
         group: true,
-        run: () => deviceActions.remove?.(d),
+        run: () => deviceActions.remove(d),
       })
       menu({ ...pt, items, floating: compact })
     },
